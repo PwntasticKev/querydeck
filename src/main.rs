@@ -1,5 +1,6 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod desktop;
+mod release_feed;
 mod scripts;
 use querydeck::bridge::Bridge;
 use serde_json::{Value, json};
@@ -78,7 +79,7 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
                     }
                     return;
                 }
-                #[cfg(target_os = "macos")]
+                #[cfg(any(target_os = "macos", windows))]
                 Some("probeupdate") => {
                     // Signature verification may be slow. Keep automatic
                     // discovery off both the window and connection threads.
@@ -103,6 +104,7 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
                         | "pick"
                         | "checkupdate"
                         | "applyupdate"
+                        | "openreleases"
                 )
             ) {
                 let _ = p.send_event(Message::Dialog(msg));
@@ -198,6 +200,8 @@ fn dialog(msg: &Value) -> Result<Value, String> {
             let version = msg["version"].as_str().ok_or("Missing update version.")?;
             desktop::check_update(Some(version))
         }
+        #[cfg(any(target_os = "macos", windows))]
+        Some("openreleases") => desktop::open_releases(),
         _ => Err("Unavailable on this platform.".into()),
     }
 }

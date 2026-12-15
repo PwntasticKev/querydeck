@@ -20,25 +20,8 @@ cleanup(){
 }
 trap cleanup EXIT
 trap 'exit 1' INT HUP TERM
-app="$work/QueryDeck.app/Contents"
-mkdir -p "$app/MacOS" "$app/Resources"
-cp "target/$profile/querydeck" "$app/MacOS/QueryDeck"
-strip -x "$app/MacOS/QueryDeck"
-cp ui/QueryDeck.icns macos/update.sh "$app/Resources/"
-cat > "$app/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>CFBundleExecutable</key><string>QueryDeck</string>
-<key>CFBundleIconFile</key><string>QueryDeck.icns</string>
-<key>CFBundleName</key><string>QueryDeck</string>
-<key>CFBundleIdentifier</key><string>local.strata.desktop</string>
-<key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>$version</string>
-<key>CFBundleVersion</key><string>$version</string>
-<key>NSHighResolutionCapable</key><true/>
-</dict></plist>
-PLIST
+source macos/bundle.sh
+write_bundle "$work/QueryDeck.app" "target/$profile/querydeck" "$version"
 if [[ $profile == release ]]; then
     codesign --force --options runtime --timestamp --sign "$QUERYDECK_SIGN_IDENTITY" "$work/QueryDeck.app"
     codesign --verify --strict "$work/QueryDeck.app"

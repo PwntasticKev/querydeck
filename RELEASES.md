@@ -1,6 +1,25 @@
 # QueryDeck releases
 
-The app displays its version under About and updates in the sidebar. The Rust and npm package versions must agree. The release scripts leave publishing to the release owner. No update host, credentials or telemetry are configured.
+The app displays its version under About and updates in the sidebar. The Rust and npm package versions must agree.
+
+## Automatic releases from GitHub
+
+Every merge to `main` runs `.github/workflows/release.yml`:
+
+1. Runs the full CI suite (Rust tests, unit tests, the Chrome UI journey, update helper tests and a Windows build).
+2. Sets the release version to `<major>.<minor>` from `package.json` plus the workflow run number, for example `0.4.17`. To start a new minor or major line, change `package.json` and `Cargo.toml` in a pull request. The patch number always comes from the run number, so versions only go up.
+3. Builds a universal macOS app (Apple silicon and Intel), signs it with the Developer ID, notarizes and staples it, and packages a `.zip` (used by in-app updates) and a `.dmg` (for first installs).
+4. Builds the Windows x64 executable as a `.zip`.
+5. Publishes a GitHub release `v<version>` with the files and `SHA256SUMS.txt`, and marks it as the latest.
+
+Signing secrets live in the `release` GitHub environment, which only `main` can use. Set them once with `scripts/set-release-secrets.sh` on the Mac that holds the Developer ID certificate. Until they are set, the workflow skips the release and leaves a warning on the run.
+
+### How people install and stay updated
+
+- First install: download `QueryDeck-<version>-macos.dmg` from the latest release and drag QueryDeck to Applications. Windows: download the `.zip`, extract `QueryDeck.exe` and run it. It is unsigned, so SmartScreen may warn.
+- macOS updates: release builds check `api.github.com` for the latest release at launch and every six hours. A newer release is downloaded into `~/Library/Caches/local.strata.desktop/Update`, checked by the shipped update helper, and offered in the sidebar as "Update to <version>". The person confirms, quits, and the helper swaps the app and keeps a backup of the previous version. The helper refuses builds that are not newer, are not signed by the same Developer ID team, or have been altered.
+- Windows updates: the same check shows "Update to <version>" and opens the releases page to download the new copy.
+- The check sends only a standard HTTPS request with a `QueryDeck/<version>` user agent. It sends no connection, query or usage data. Development builds never check.
 
 ## macOS
 
