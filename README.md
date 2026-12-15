@@ -1,10 +1,13 @@
 # QueryDeck
 
+[Download the latest release](https://github.com/PwntasticKev/querydeck/releases/latest). On macOS, open the `.dmg` and drag QueryDeck to Applications. Updates are offered in the app.
+
 QueryDeck is a local desktop SQL client. Install the app and open it offline. No QueryDeck account, API key, database server, background service or separate SQLite installation is required. Rust, Node.js and the build tools are only for contributors. Windows needs the WebView2 runtime.
 
 ## What stays on your device
 
 - The executable includes SQLite, sample data, scripts for the interface, icons and styles. The WebView loads them from the app through an internal protocol. There is no listening HTTP server, hosted backend, telemetry or cloud sync.
+- Release builds check GitHub for a newer QueryDeck release at launch and every six hours, then download it for you to confirm. The check sends no connection, query or usage data. See [releases](RELEASES.md).
 - Storefront starts fresh in memory each time. For lasting changes, create or open an SQLite file on a local drive. Back it up like any other database file. Removing a connection leaves the file intact.
 - The app stores the theme and connection details in the current user's WebView storage. Those details can include names, hosts, ports, usernames, database names, file paths, certificate paths and TLS preferences. Treat this as ordinary local storage, not an encrypted vault. Keep passwords out of profile names and other labels.
 - Passwords, table listings, SQL drafts, history and results are excluded from saved profiles. Drafts and history are session-only. Saving a script or exporting rows writes a file where you choose.

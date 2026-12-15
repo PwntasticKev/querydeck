@@ -51,9 +51,34 @@ pub fn web_context() -> Result<wry::WebContext, Error> {
 #[cfg(windows)]
 pub fn configure(builder: WebViewBuilder<'_>) -> WebViewBuilder<'_> {
     use wry::WebViewBuilderExtWindows;
-    builder
+    let builder = builder
         .with_https_scheme(true)
-        .with_browser_accelerator_keys(false)
+        .with_browser_accelerator_keys(false);
+    // Release builds look for newer GitHub releases. Development builds do not.
+    if cfg!(debug_assertions) {
+        builder
+    } else {
+        builder.with_initialization_script("window.queryDeckLocalUpdates = true;")
+    }
+}
+
+// Windows installs are not replaced in place. Report the newer release and let
+// the person download it from the releases page.
+#[cfg(windows)]
+pub fn probe_update() -> Result<serde_json::Value, String> {
+    use crate::release_feed::{Platform, latest};
+    Ok(latest(Platform::Windows)?
+        .map(|release| serde_json::Value::String(release.version))
+        .unwrap_or(serde_json::Value::Null))
+}
+
+#[cfg(windows)]
+pub fn open_releases() -> Result<serde_json::Value, String> {
+    std::process::Command::new("explorer.exe")
+        .arg(crate::release_feed::RELEASES_PAGE)
+        .spawn()
+        .map_err(|e| format!("Could not open the download page. {e}"))?;
+    Ok(serde_json::Value::Null)
 }
 
 #[cfg(target_os = "macos")]
@@ -134,33 +159,151 @@ fn check_version(
     verified_version(String::from_utf8_lossy(&check.stdout).trim(), expected)
 }
 
+// Serializes discovery with installs so a background check never replaces a
+// cached build that the install helper is about to copy.
 #[cfg(target_os = "macos")]
-pub fn probe_update() -> Result<serde_json::Value, String> {
-    let app = installed_app()?;
-    let candidate = staged_app(&app);
-    match std::fs::symlink_metadata(&candidate) {
-        Ok(meta) if meta.is_dir() && candidate != app => {
-            check_version(&app, &candidate, None).map(serde_json::Value::String)
-        }
-        Ok(_) => Ok(serde_json::Value::Null),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(serde_json::Value::Null),
-        Err(e) => Err(format!("Cannot check the local update folder. {e}")),
+static PROBE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+#[cfg(target_os = "macos")]
+static UPDATE_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+// A fixed sibling still wins, so a release can be installed by hand. Otherwise
+// the newest GitHub release is downloaded into one fixed cache slot.
+#[cfg(target_os = "macos")]
+fn update_candidate(app: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    let sibling = staged_app(app);
+    match std::fs::symlink_metadata(&sibling) {
+        Ok(meta) if meta.is_dir() => Ok(sibling),
+        _ => Ok(download_dir()?.join("QueryDeck.app")),
     }
 }
 
 #[cfg(target_os = "macos")]
-pub fn check_update(expected: Option<&str>) -> Result<serde_json::Value, String> {
-    use std::{
-        process::Command,
-        sync::atomic::{AtomicBool, Ordering},
+fn download_dir() -> Result<std::path::PathBuf, String> {
+    let home = std::env::var_os("HOME").ok_or("Home folder unavailable.")?;
+    let dir = std::path::PathBuf::from(home).join("Library/Caches/local.strata.desktop/Update");
+    if !dir.is_absolute() {
+        return Err("Invalid cache folder.".into());
+    }
+    Ok(dir)
+}
+
+// Only Developer ID installs can accept updates. Skip the download otherwise.
+#[cfg(target_os = "macos")]
+fn has_developer_team(app: &std::path::Path) -> bool {
+    std::process::Command::new("/usr/bin/codesign")
+        .arg("-dv")
+        .arg(app)
+        .output()
+        .ok()
+        .and_then(|out| {
+            String::from_utf8_lossy(&out.stderr)
+                .lines()
+                .find_map(|l| l.strip_prefix("TeamIdentifier=").map(str::to_owned))
+        })
+        .is_some_and(|team| team.len() == 10 && team.bytes().all(|b| b.is_ascii_alphanumeric()))
+}
+
+#[cfg(target_os = "macos")]
+fn clear_dir(dir: &std::path::Path) -> Result<(), String> {
+    match std::fs::symlink_metadata(dir) {
+        Ok(meta) if meta.file_type().is_symlink() || meta.is_file() => std::fs::remove_file(dir),
+        Ok(_) => std::fs::remove_dir_all(dir),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
+    .map_err(|e| format!("Cannot clear the update cache. {e}"))
+}
+
+#[cfg(target_os = "macos")]
+fn download_release(release: &crate::release_feed::Release) -> Result<std::path::PathBuf, String> {
+    use std::os::unix::fs::DirBuilderExt;
+    let dir = download_dir()?;
+    clear_dir(&dir)?;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&dir)
+        .map_err(|e| format!("Cannot create the update cache. {e}"))?;
+    let archive = dir.join("download.zip");
+    let extracted = dir.join("extracted");
+    crate::release_feed::download(release, &archive)?;
+    let unpacked = std::process::Command::new("/usr/bin/ditto")
+        .args(["-x", "-k"])
+        .arg(&archive)
+        .arg(&extracted)
+        .status()
+        .map_err(|e| e.to_string())?;
+    if !unpacked.success() {
+        let _ = clear_dir(&dir);
+        return Err("The downloaded update could not be opened.".into());
+    }
+    let app = dir.join("QueryDeck.app");
+    std::fs::rename(extracted.join("QueryDeck.app"), &app)
+        .map_err(|_| "The downloaded update does not contain QueryDeck.app.".to_owned())?;
+    let _ = std::fs::remove_file(&archive);
+    let _ = clear_dir(&extracted);
+    Ok(app)
+}
+
+#[cfg(target_os = "macos")]
+pub fn probe_update() -> Result<serde_json::Value, String> {
+    let _one_at_a_time = PROBE.lock().unwrap_or_else(|e| e.into_inner());
+    let app = installed_app()?;
+    let candidate = staged_app(&app);
+    match std::fs::symlink_metadata(&candidate) {
+        Ok(meta) if meta.is_dir() && candidate != app => {
+            return check_version(&app, &candidate, None).map(serde_json::Value::String);
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("Cannot check the local update folder. {e}")),
+    }
+    if !has_developer_team(&app) {
+        return Ok(serde_json::Value::Null);
+    }
+    if UPDATE_PENDING.load(std::sync::atomic::Ordering::Acquire) {
+        return Ok(serde_json::Value::Null);
+    }
+    let Some(release) = crate::release_feed::latest(crate::release_feed::Platform::MacOs)? else {
+        // Nothing newer: drop any cached build from an update already installed.
+        clear_dir(&download_dir()?)?;
+        return Ok(serde_json::Value::Null);
     };
-    static PENDING: AtomicBool = AtomicBool::new(false);
+    let cached = download_dir()?.join("QueryDeck.app");
+    if let Ok(version) = check_version(&app, &cached, Some(&release.version)) {
+        return Ok(serde_json::Value::String(version));
+    }
+    let downloaded = download_release(&release)?;
+    check_version(&app, &downloaded, Some(&release.version)).map(serde_json::Value::String)
+}
+
+#[cfg(target_os = "macos")]
+pub fn open_releases() -> Result<serde_json::Value, String> {
+    std::process::Command::new("/usr/bin/open")
+        .arg(crate::release_feed::RELEASES_PAGE)
+        .spawn()
+        .map_err(|e| format!("Could not open the download page. {e}"))?;
+    Ok(serde_json::Value::Null)
+}
+
+#[cfg(target_os = "macos")]
+pub fn check_update(expected: Option<&str>) -> Result<serde_json::Value, String> {
+    use std::{process::Command, sync::atomic::Ordering};
+    static PENDING: &std::sync::atomic::AtomicBool = &UPDATE_PENDING;
+    // Never block the window thread on a running download.
+    let _no_probe = match PROBE.try_lock() {
+        Ok(guard) => guard,
+        Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => {
+            return Err("QueryDeck is checking for updates. Try again in a moment.".into());
+        }
+    };
     if PENDING.load(Ordering::Acquire) {
         return Err("An update is already waiting for QueryDeck to quit.".into());
     }
     let app = installed_app()?;
     let candidate = if expected.is_some() {
-        staged_app(&app)
+        update_candidate(&app)?
     } else {
         let Some(picked) = rfd::FileDialog::new()
             .set_title("Choose a newer QueryDeck app")

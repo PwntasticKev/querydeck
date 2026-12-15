@@ -750,11 +750,18 @@ async function start() {
     />,
   );
 }
+const UPDATE_CHECK_MS = 6 * 60 * 60 * 1000;
+function probeUpdates() {
+  call("probeupdate")
+    .then(({ data }) => publish({ version: data }))
+    .catch((e) => {
+      if (!release.version) publish({ error: e.message });
+    });
+}
 start()
   .then(() => {
-    if (window.queryDeckLocalUpdates === true && !windows)
-      call("probeupdate")
-        .then(({ data }) => publish({ version: data }))
-        .catch((e) => publish({ error: e.message }));
+    if (window.queryDeckLocalUpdates !== true) return;
+    probeUpdates();
+    setInterval(probeUpdates, UPDATE_CHECK_MS);
   })
   .catch((e) => root.render(<p>Could not start QueryDeck. {e.message}</p>));

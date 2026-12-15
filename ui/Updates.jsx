@@ -43,10 +43,15 @@ export function Updates({ close, updateInfo, installed }) {
             Version {version} · {windows ? "Windows" : "macOS"}
           </small>
         </div>
-        {updateInfo.version ? (
+        {updateInfo.version && windows ? (
           <p>
-            QueryDeck {updateInfo.version} is available locally. Confirm the
-            update to install it after you quit.
+            QueryDeck {updateInfo.version} is available. Download it from the
+            releases page and replace your current copy.
+          </p>
+        ) : updateInfo.version ? (
+          <p>
+            QueryDeck {updateInfo.version} is downloaded and verified. Confirm
+            the update to install it after you quit.
           </p>
         ) : windows ? (
           <p>
@@ -65,6 +70,10 @@ export function Updates({ close, updateInfo, installed }) {
           Save your SQL files and finish open transactions before quitting.
           Updates keep saved connection profiles.
         </p>
+        <p>
+          Release builds check GitHub for a newer version at launch and every
+          six hours. The check sends no data about your connections or queries.
+        </p>
         {result.error && (
           <p className="error" role="alert">
             {result.error}
@@ -76,9 +85,20 @@ export function Updates({ close, updateInfo, installed }) {
         <button disabled={busy} onClick={close}>
           Done
         </button>
-        {updateInfo.version && (
+        {updateInfo.version && !windows && (
           <button disabled={busy} onClick={() => check(false)}>
             Choose another app
+          </button>
+        )}
+        {windows && updateInfo.version && (
+          <button
+            className="primary"
+            disabled={busy}
+            onClick={() =>
+              call("openreleases").catch((e) => show({ error: e.message }))
+            }
+          >
+            Open download page
           </button>
         )}
         {!windows && !result.message && (
