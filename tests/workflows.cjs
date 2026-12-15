@@ -106,7 +106,7 @@ async function trial(browser, root) {
     colorScheme: "light",
   });
   const db = spawn(
-    root ? path.resolve(root, "fixture") : "target/debug/fixture",
+    root ? path.resolve(root, "fixture") : require("./fixture-path.cjs"),
     [],
     { stdio: ["pipe", "pipe", "inherit"] },
   );

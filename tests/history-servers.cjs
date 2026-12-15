@@ -81,6 +81,14 @@ exports.check = async ({
   await busyTab.press("Shift+ArrowLeft");
   await page.locator(".strip > div:first-child.current").waitFor();
   assert.equal(await page.locator(".strip .current .icon").isDisabled(), true);
+  await busyTab.click({ button: "right" });
+  assert.equal(await btn("Close tab").isDisabled(), true);
+  await btn("Close all tabs").click();
+  assert.doesNotMatch(
+    await dialog.locator(".closing-list").innerText(),
+    /Warehouse/,
+  );
+  await btn("Cancel").click();
   await choose("Store operations");
   await page.locator("tbody").getByText("information_schema").waitFor();
   await btn("Query history").first().click();

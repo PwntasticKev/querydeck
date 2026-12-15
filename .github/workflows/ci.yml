@@ -34,11 +34,15 @@ jobs:
         run: cargo test --locked
       - name: Unit tests
         run: npm run test:unit
-      - name: UI journey in Chrome
+      - name: UI journeys with optimized Rust backend
+        env:
+          QUERYDECK_RELEASE_FIXTURE: "1"
         run: |
-          cargo build --locked --bin fixture
+          cargo build --locked --release --bin fixture
           mkdir -p screenshots
           node tests/ui.cjs
+          node tests/history-ui.cjs
+          node tests/history-ui.cjs --flow
       - name: Update helper policy tests
         run: bash macos/test-update.sh
       - if: failure()
