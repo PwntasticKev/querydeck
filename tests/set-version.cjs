@@ -12,6 +12,18 @@ test("release version keeps major.minor and uses the build number as patch", () 
   assert.throws(() => releaseVersion("0.4", 1));
 });
 
+test("stamp handles CRLF checkouts (Windows autocrlf)", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "qd-crlf-"));
+  try {
+    for (const file of ["package.json", "Cargo.toml", "Cargo.lock"])
+      fs.writeFileSync(path.join(dir, file), fs.readFileSync(file, "utf8").replace(/\r?\n/g, "\r\n"));
+    stamp(dir, "0.4.7");
+    assert.match(fs.readFileSync(path.join(dir, "Cargo.lock"), "utf8"), /name = "querydeck"\r\nversion = "0\.4\.7"/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("stamp updates package.json, Cargo.toml and only the querydeck lock entry", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "qd-version-"));
   try {

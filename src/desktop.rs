@@ -159,6 +159,13 @@ fn check_version(
     verified_version(String::from_utf8_lossy(&check.stdout).trim(), expected)
 }
 
+// Serializes discovery with installs so a background check never replaces a
+// cached build that the install helper is about to copy.
+#[cfg(target_os = "macos")]
+static PROBE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+#[cfg(target_os = "macos")]
+static UPDATE_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 // A fixed sibling still wins, so a release can be installed by hand. Otherwise
 // the newest GitHub release is downloaded into one fixed cache slot.
 #[cfg(target_os = "macos")]
@@ -240,8 +247,6 @@ fn download_release(release: &crate::release_feed::Release) -> Result<std::path:
 
 #[cfg(target_os = "macos")]
 pub fn probe_update() -> Result<serde_json::Value, String> {
-    use std::sync::Mutex;
-    static PROBE: Mutex<()> = Mutex::new(());
     let _one_at_a_time = PROBE.lock().unwrap_or_else(|e| e.into_inner());
     let app = installed_app()?;
     let candidate = staged_app(&app);
@@ -256,7 +261,12 @@ pub fn probe_update() -> Result<serde_json::Value, String> {
     if !has_developer_team(&app) {
         return Ok(serde_json::Value::Null);
     }
+    if UPDATE_PENDING.load(std::sync::atomic::Ordering::Acquire) {
+        return Ok(serde_json::Value::Null);
+    }
     let Some(release) = crate::release_feed::latest(crate::release_feed::Platform::MacOs)? else {
+        // Nothing newer: drop any cached build from an update already installed.
+        clear_dir(&download_dir()?)?;
         return Ok(serde_json::Value::Null);
     };
     let cached = download_dir()?.join("QueryDeck.app");
@@ -278,11 +288,16 @@ pub fn open_releases() -> Result<serde_json::Value, String> {
 
 #[cfg(target_os = "macos")]
 pub fn check_update(expected: Option<&str>) -> Result<serde_json::Value, String> {
-    use std::{
-        process::Command,
-        sync::atomic::{AtomicBool, Ordering},
+    use std::{process::Command, sync::atomic::Ordering};
+    static PENDING: &std::sync::atomic::AtomicBool = &UPDATE_PENDING;
+    // Never block the window thread on a running download.
+    let _no_probe = match PROBE.try_lock() {
+        Ok(guard) => guard,
+        Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => {
+            return Err("QueryDeck is checking for updates. Try again in a moment.".into());
+        }
     };
-    static PENDING: AtomicBool = AtomicBool::new(false);
     if PENDING.load(Ordering::Acquire) {
         return Err("An update is already waiting for QueryDeck to quit.".into());
     }

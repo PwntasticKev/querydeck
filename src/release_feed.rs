@@ -11,10 +11,11 @@ const API_LATEST: &str = "https://api.github.com/repos/PwntasticKev/querydeck/re
 pub const RELEASES_PAGE: &str = "https://github.com/PwntasticKev/querydeck/releases/latest";
 const MAX_METADATA_BYTES: &str = "1048576";
 const MAX_DOWNLOAD_BYTES: &str = "314572800";
+const NOT_FOUND: &str = "not found";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Platform {
-    #[cfg_attr(not(windows), allow(dead_code))]
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     MacOs,
     #[cfg_attr(not(windows), allow(dead_code))]
     Windows,
@@ -32,6 +33,7 @@ impl Platform {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Release {
     pub version: String,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub asset_url: String,
 }
 
@@ -93,7 +95,13 @@ pub fn parse_latest(
 }
 
 pub fn latest(platform: Platform) -> Result<Option<Release>, String> {
-    let body = curl(API_LATEST, MAX_METADATA_BYTES, None)?;
+    // 404 means no published release yet. That is not an error for the person.
+    let Some(body) = curl(API_LATEST, MAX_METADATA_BYTES, None).map(Some).or_else(|e| {
+        if e == NOT_FOUND { Ok(None) } else { Err(e) }
+    })?
+    else {
+        return Ok(None);
+    };
     parse_latest(
         &String::from_utf8_lossy(&body),
         env!("CARGO_PKG_VERSION"),
@@ -144,6 +152,10 @@ fn curl(url: &str, max_bytes: &str, output: Option<&Path>) -> Result<Vec<u8>, St
         .output()
         .map_err(|e| format!("Could not start the update check. {e}"))?;
     if !result.status.success() {
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        if result.status.code() == Some(22) && stderr.contains("404") {
+            return Err(NOT_FOUND.into());
+        }
         eprintln!(
             "Release request failed: {}",
             String::from_utf8_lossy(&result.stderr).trim()

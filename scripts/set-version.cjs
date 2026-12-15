@@ -23,10 +23,10 @@ function stamp(root, version) {
   const lockPath = path.join(root, "Cargo.lock");
   const lock = fs.readFileSync(lockPath, "utf8");
   const nextLock = lock.replace(
-    /(\[\[package\]\]\nname = "querydeck"\nversion = )"[^"]*"/,
+    /(\[\[package\]\]\r?\nname = "querydeck"\r?\nversion = )"[^"]*"/,
     `$1"${version}"`,
   );
-  if (!nextLock.includes(`name = "querydeck"\nversion = "${version}"`))
+  if (!/name = "querydeck"\r?\nversion = "/.test(nextLock) || !nextLock.includes(`version = "${version}"`))
     throw new Error("Cargo.lock querydeck entry not found");
   fs.writeFileSync(lockPath, nextLock);
 }

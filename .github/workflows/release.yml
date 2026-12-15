@@ -56,7 +56,7 @@ jobs:
     if: needs.plan.outputs.signing == 'true'
     runs-on: macos-latest
     environment: release
-    timeout-minutes: 60
+    timeout-minutes: 120
     env:
       VERSION: ${{ needs.plan.outputs.version }}
     steps:
@@ -82,7 +82,7 @@ jobs:
           keychain_password=$(openssl rand -hex 24)
           printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
           security create-keychain -p "$keychain_password" "$keychain"
-          security set-keychain-settings -lut 3600 "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
           security unlock-keychain -p "$keychain_password" "$keychain"
           security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$P12_PASSWORD" -f pkcs12 -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" >/dev/null
@@ -168,6 +168,5 @@ jobs:
             gh release create "v$VERSION" dist/* \
               --target "$GITHUB_SHA" \
               --title "QueryDeck $VERSION" \
-              --generate-notes \
-              --latest
+              --generate-notes
           fi

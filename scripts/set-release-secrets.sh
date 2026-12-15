@@ -21,7 +21,15 @@ read -r -p "Press Return when the file is saved... "
 read -r -p "Apple ID email for notarization: " apple_id
 read -r -s -p "App-specific password (appleid.apple.com > Sign-In and Security): " app_password; echo
 
-set_secret() { gh secret set "$1" --repo "$repo" --env release --body "$2"; }
+# Only main may deploy to the release environment, so no other branch can read these.
+gh api -X PUT "repos/$repo/environments/release" --input - >/dev/null <<'JSON'
+{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
+JSON
+if ! gh api "repos/$repo/environments/release/deployment-branch-policies" --jq '.branch_policies[].name' | grep -qx main; then
+    gh api -X POST "repos/$repo/environments/release/deployment-branch-policies" -f name=main -f type=branch >/dev/null
+fi
+# Values go through stdin so they never appear in the process list.
+set_secret() { printf '%s' "$2" | gh secret set "$1" --repo "$repo" --env release; }
 set_secret MACOS_CERT_P12 "$(base64 -i "$work/cert.p12")"
 set_secret MACOS_CERT_PASSWORD "$p12_password"
 set_secret MACOS_SIGN_IDENTITY "$identity"

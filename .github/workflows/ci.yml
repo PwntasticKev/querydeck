@@ -68,5 +68,7 @@ jobs:
       - run: npm run build
       - name: App tests
         run: cargo test --locked --bin querydeck
+      - name: Version stamping on a Windows checkout
+        run: node --test tests/set-version.cjs
       - name: Release build
         run: cargo build --locked --release --bin querydeck
