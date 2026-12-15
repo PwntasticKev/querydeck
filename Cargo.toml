@@ -5,7 +5,7 @@ edition = "2024"
 default-run="querydeck"
 
 [dependencies]
-wry="0.55"
+wry="0.57"
 fallible-iterator="0.3"
 muda="0.19"
 tao="0.35"
