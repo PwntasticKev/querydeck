@@ -1,0 +1,78 @@
+.projection .column-search {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-block: 14px 7px;
+}
+.projection .column-search input {
+  min-width: 0;
+}
+.projection .column-search button {
+  color: var(--blue);
+}
+.projection-list {
+  max-height: min(30vh, 260px);
+  overflow: auto;
+  border-block: 1px solid var(--line);
+  padding-block: 4px;
+}
+.projection-list label {
+  margin: 0;
+  padding: 6px 5px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+}
+.projection-list label:hover,
+.projection-list label:focus-within {
+  background: var(--hover);
+}
+.projection-list input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+.projection-list span {
+  overflow-wrap: anywhere;
+}
+.projection-list svg {
+  color: var(--blue);
+  flex: none;
+}
+.projection-list small {
+  margin: 0 0 0 auto;
+  max-width: 42%;
+  color: var(--sub);
+}
+.projection pre {
+  max-height: min(23vh, 176px);
+  margin-top: 14px;
+}
+.projection footer span {
+  color: var(--sub);
+  font-size: 12px;
+}
+@media (max-width: 540px) {
+  .results:has(.search) .projection-action {
+    display: none;
+  }
+  .projection footer {
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .projection footer span {
+    flex-basis: 100%;
+    margin-bottom: 4px;
+  }
+}
+
+.grid > footer .page-number {
+  padding: 3px;
+  color: var(--blue);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 540px) {
+  .grid > footer:has(.page-number) .engine {
+    display: none;
+  }
+}

@@ -1,0 +1,2 @@
+#!/bin/bash
+exec perl -e 'alarm 600; exec @ARGV' "$@"

@@ -1,0 +1,415 @@
+import { ContextMenu, menuPosition } from "./ContextMenu";
+import React, {
+  memo,
+  useDeferredValue,
+  useState,
+  useLayoutEffect,
+  useRef,
+} from "react";
+import {
+  ChevronRight,
+  PanelLeft,
+  Plus,
+  Search,
+  Table2,
+  Eye,
+  Moon,
+  Sun,
+  RefreshCw,
+  X,
+  History,
+  Info,
+  Columns3,
+  KeyRound,
+  Unplug,
+  Trash2,
+  Pencil,
+  Copy,
+} from "lucide-react";
+import { Icon, titleBarPress } from "./shared";
+import { Mark, EngineLogo } from "./Brand";
+import { RelationMenu } from "./RelationMenu";
+import { address, locationFor } from "./navigation.mjs";
+import { call } from "./ipc";
+import { filterRelations, relationKinds } from "./schema.mjs";
+import { canEdit } from "./profiles.mjs";
+import "./profiles.css";
+// Reuse the static glyphs when the same relations survive a catalog refresh.
+const tableIcon = <Table2 size={15} />;
+const viewIcon = <Eye size={15} />;
+const arrow = <ChevronRight size={13} />;
+const expandedArrow = <ChevronRight className="down" size={13} />;
+
+// Memoized so typing in the editor or the filter only re-renders the rows
+// whose props actually changed. Callbacks from App are stable.
+const Relation = memo(function Relation({
+  name,
+  kind,
+  revision,
+  db,
+  active,
+  context,
+  open,
+  error,
+}) {
+  const [expanded, set] = useState(null);
+  // Reuse the row DOM but never show fields from a previous schema.
+  const fields =
+    expanded && expanded.revision === revision ? expanded.rows : null;
+  async function toggle() {
+    if (fields) return set(null);
+    try {
+      const { data } = await call("columns", { table: name, db });
+      set({ revision, rows: data.rows });
+    } catch (e) {
+      error(e.message);
+    }
+  }
+  return (
+    <>
+      <div
+        className={"relation " + (active ? "selected" : "")}
+        onContextMenu={(e) => {
+          context({ db, name, kind, ...menuPosition(e) });
+        }}
+      >
+        <button
+          aria-label={"Columns of " + name}
+          aria-expanded={!!fields}
+          onClick={toggle}
+        >
+          {fields ? expandedArrow : arrow}
+        </button>
+        <button onClick={() => open(db, name, kind)} title={name}>
+          {kind === "table" ? tableIcon : viewIcon}
+          <span>{name}</span>
+        </button>
+      </div>
+      {fields?.map(([field, type, pk]) => (
+        <div className="field" key={field}>
+          {pk === "1" ? <KeyRound size={13} /> : <Columns3 size={13} />}
+          <span>{field}</span>
+          <small>{type}</small>
+        </div>
+      ))}
+    </>
+  );
+});
+function Source({
+  profile: p,
+  current,
+  choose,
+  refresh,
+  disconnect,
+  remove,
+  edit,
+  duplicate,
+  open,
+}) {
+  const [menu, setMenu] = useState(null);
+  const found = p.tables;
+  const actions = [
+    found && ["Refresh schema", RefreshCw, () => refresh(p.id)],
+    canEdit(p) && ["Edit connection", Pencil, () => edit(p)],
+    p.id !== "sample" && ["Duplicate connection", Copy, () => duplicate(p)],
+    p.id !== "sample" &&
+      (found || p.retired
+        ? ["Disconnect", Unplug, () => disconnect(p)]
+        : ["Remove profile", Trash2, () => remove(p)]),
+  ].filter(Boolean);
+  const act = (fn) => () => {
+    setMenu(null);
+    fn();
+  };
+  return (
+    <div className={current ? "source working" : "source"}>
+      <button
+        onContextMenu={(e) => setMenu(menuPosition(e))}
+        aria-haspopup="dialog"
+        aria-current={current ? "true" : undefined}
+        aria-label={p.name}
+        title={[p.name, address(p), p.scope].filter(Boolean).join(" · ")}
+        aria-description={found ? "Resume workspace" : "Reconnect"}
+        onClick={() => choose(p)}
+      >
+        <EngineLogo name={p.provider ?? p.engine} size={19} />
+        <span className={current ? "connection-text" : "profile-name"}>
+          <span>{p.name}</span>
+          <small>{found ? locationFor(p) : "Disconnected"}</small>
+        </span>
+        <i className={found ? "dot" : "dot off"} />
+      </button>
+      <div className="profile-actions">
+        {actions.map(([label, glyph, fn]) => (
+          <Icon key={label} {...{ label, glyph }} onClick={fn} />
+        ))}
+      </div>
+      {menu && (
+        <ContextMenu target={menu} name={p.name} close={() => setMenu(null)}>
+          <small>{p.name}</small>
+          <button onClick={act(() => (found ? open(p.id) : choose(p)))}>
+            <Plus />
+            {found ? "New query" : "Reconnect"}
+          </button>
+          {actions.map(([label, Glyph, fn]) => (
+            <button key={label} onClick={act(fn)}>
+              <Glyph />
+              {label}
+            </button>
+          ))}
+        </ContextMenu>
+      )}
+    </div>
+  );
+}
+const Tree = memo(function Tree({
+  profile: p,
+  activeTable,
+  context,
+  open,
+  error,
+  filter,
+}) {
+  const [hidden, hide] = useState({});
+  const found = filterRelations(p.tables, filter);
+  const items = found && found.count > 0 ? found : null;
+  const empty = found && found.count === 0;
+  return (
+    <div className="tree">
+      {items &&
+        relationKinds.map((kind) => {
+          const rows = items[kind];
+          if (!rows.length) return null;
+          const show = filter || !hidden[kind];
+          return (
+            <React.Fragment key={kind}>
+              <button
+                className="group"
+                aria-expanded={!!show}
+                onClick={() =>
+                  hide((prev) => ({ ...prev, [kind]: !prev[kind] }))
+                }
+              >
+                <ChevronRight size={13} className={show ? "down" : ""} />
+                {kind === "table" ? "Tables" : "Views"}
+                <small>{rows.length}</small>
+              </button>
+              {show &&
+                rows.map(({ name }) => (
+                  <Relation
+                    key={name}
+                    revision={p.revision}
+                    name={name}
+                    db={p.id}
+                    kind={kind}
+                    active={activeTable === name}
+                    context={context}
+                    open={open}
+                    error={error}
+                  />
+                ))}
+            </React.Fragment>
+          );
+        })}
+      {empty && <p>{filter ? "No matches" : "No tables or views"}</p>}
+      {found && (
+        <button className="newsql" onClick={() => open(p.id)}>
+          <Plus size={15} />
+          New query
+        </button>
+      )}
+    </div>
+  );
+});
+export const Sidebar = memo(function Sidebar({
+  profiles,
+  theme,
+  toggleTheme,
+  collapse,
+  add,
+  history,
+  updates,
+  available,
+  choose,
+
+  profile,
+  activeDb,
+  activeTable,
+  ...rest
+}) {
+  const [filter, set] = useState("");
+  const [menu, context] = useState(null);
+  const [search, searchFor] = useState(null);
+  function searchKey(e) {
+    if (e.key === "Escape" && filter) {
+      e.preventDefault();
+      set("");
+      return;
+    }
+    if (e.nativeEvent.isComposing || !["ArrowDown", "Enter"].includes(e.key))
+      return;
+    e.preventDefault();
+    if (!filter.trim()) return;
+    // Resolve the actual input even before a deferred render commits.
+    const result = filterRelations(profile.tables, filter);
+    if (!result?.count) return;
+    const first = result.table[0] ?? result.view[0];
+    if (e.key === "Enter") rest.open(profile.id, first.name, first.kind);
+    else if (filter === deferred)
+      nav.current.querySelector(".relation button[title]")?.focus();
+  }
+  // The input stays urgent; the tree re-filters at lower priority so large
+  // catalogs never block keystrokes.
+  const deferred = useDeferredValue(filter);
+  const nav = useRef(null);
+  const sources = useRef(null);
+  const matches = profiles.filter((p) =>
+    [p.name, address(p), locationFor(p), p.provider, p.engine].some((v) =>
+      v?.toLowerCase().includes(search?.trim().toLowerCase() ?? ""),
+    ),
+  );
+  useLayoutEffect(() => {
+    sources.current
+      .querySelector(".working")
+      ?.scrollIntoView({ block: "nearest" });
+    nav.current.scrollTop = 0;
+  }, [activeDb]);
+  useLayoutEffect(() => {
+    nav.current
+      .querySelector(".selected")
+      ?.scrollIntoView({ block: "nearest" });
+  }, [activeTable, activeDb]);
+  return (
+    <aside>
+      <header onMouseDown={titleBarPress}>
+        <Mark />
+        QueryDeck
+        <div className="spacer" />
+        <Icon glyph={PanelLeft} label="Hide sidebar" onClick={collapse} />
+      </header>
+      <div className="sidebarTitle">
+        Connections
+        <div className="spacer" />
+        {(profiles.length > 1 || search !== null) && (
+          <Icon
+            glyph={search === null ? Search : X}
+            label={
+              search === null ? "Search connections" : "Close connection search"
+            }
+            onClick={() => searchFor(search === null ? "" : null)}
+          />
+        )}
+        <Icon glyph={Plus} label="New connection" onClick={add} />
+      </div>
+      {search !== null && (
+        <label className="search">
+          <Search size={15} />
+          <input
+            autoFocus
+            aria-label="Find connections"
+            placeholder="Name, database or host…"
+            value={search}
+            onChange={(e) => searchFor(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
+              if (e.key === "Escape") {
+                e.preventDefault();
+                searchFor(null);
+              }
+              if (e.key === "Enter" && matches.length === 1) {
+                e.preventDefault();
+                searchFor(null);
+                choose(matches[0]);
+              }
+            }}
+          />
+        </label>
+      )}
+      <div className="sources" ref={sources}>
+        {matches.map((p) => (
+          <Source
+            key={p.id}
+            {...rest}
+            profile={p}
+            current={activeDb === p.id}
+            choose={(p) => {
+              searchFor(null);
+              choose(p);
+            }}
+          />
+        ))}
+        {!matches.length && <p>No matching connections</p>}
+      </div>
+      {search !== null && (
+        <div className="search-scope">Browsing {profile.name}</div>
+      )}
+      <label className="search">
+        <Search size={15} />
+        <input
+          aria-label="Find tables"
+          placeholder="Find tables…"
+          title="Find tables · ⌘/Ctrl Shift F"
+          onKeyDown={searchKey}
+          value={filter}
+          onChange={(e) => set(e.target.value)}
+        />
+        {filter && <Icon glyph={X} label="Clear" onClick={() => set("")} />}
+      </label>
+      <nav
+        ref={nav}
+        onKeyDown={(e) => {
+          if (
+            !["ArrowDown", "ArrowUp"].includes(e.key) ||
+            !e.target.matches(".relation button[title]")
+          )
+            return;
+          e.preventDefault();
+          const buttons = Array.from(
+            nav.current.querySelectorAll(".relation button[title]"),
+          );
+          const i =
+            buttons.indexOf(e.target) + (e.key === "ArrowDown" ? 1 : -1);
+          if (i < 0)
+            nav.current.previousElementSibling.querySelector("input").focus();
+          else buttons[i]?.focus();
+        }}
+      >
+        <Tree
+          key={profile.id}
+          profile={profile}
+          context={context}
+          open={rest.open}
+          error={rest.error}
+          activeTable={activeTable}
+          filter={deferred}
+        />
+      </nav>
+      {menu && (
+        <RelationMenu
+          target={menu}
+          close={() => context(null)}
+          open={rest.open}
+          error={rest.error}
+        />
+      )}
+      {available && (
+        <button className="available" onClick={updates}>
+          Update to {available}
+        </button>
+      )}
+      <footer>
+        <button onClick={history} title="Query history · ⌘/Ctrl + Shift + H">
+          <History size={16} />
+          Query history
+        </button>
+        <div className="spacer" />
+        <Icon label="About and updates" glyph={Info} onClick={updates} />
+        <Icon
+          glyph={theme === "dark" ? Sun : Moon}
+          label="Switch theme"
+          onClick={toggleTheme}
+        />
+      </footer>
+    </aside>
+  );
+});

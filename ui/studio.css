@@ -1,0 +1,690 @@
+.app {
+  --base: #fff;
+  --panel: #f5f6f8;
+  --bar: #f9fafb;
+  --text: #20232a;
+  --sub: #48505e;
+  --muted: #697284;
+  --line: #dfe2e7;
+  --hair: #ebedf1;
+  --hover: #e7eaf0;
+  --accent: #4155c7;
+  --blue: #394eb9;
+  --tint: #e3e8fc;
+  --brand: #4157d6;
+  --brandAlt: #079d91;
+  --deckEdge: #23348c;
+  --deckHub: #123e53;
+  --deckInk: var(--base);
+  --sqlite: #176896;
+  --sqlitePaper: #98dcf3;
+  --pg: #316faa;
+  --mysql: #17708e;
+  --maria: #20516b;
+  --roach: #6447c8;
+  --aurora: #8451ca;
+  --focusCell: #f0f4ff;
+  --tab: #fff;
+  --rule: #dfe2e8;
+  -webkit-font-smoothing: antialiased;
+}
+.app.dark {
+  --base: #1a1b1f;
+  --panel: #15161a;
+  --bar: #1e2025;
+  --text: #eceef4;
+  --sub: #bac0cb;
+  --muted: #969eac;
+  --line: #303238;
+  --hair: #292b31;
+  --hover: #282b32;
+  --accent: #485aca;
+  --blue: #a1b6ff;
+  --tint: #292f48;
+  --brand: #92a4ff;
+  --brandAlt: #50cabb;
+  --deckEdge: #5266d3;
+  --deckHub: #174a58;
+  --sqlite: #6fc4ed;
+  --sqlitePaper: #264f73;
+  --pg: #7db2ec;
+  --mysql: #62bfdc;
+  --maria: #8fc7e3;
+  --roach: #b6a7fe;
+  --aurora: #c29bfa;
+  --focusCell: #272d40;
+  --tab: #282b31;
+  --rule: #3b3e47;
+}
+button,
+.relation,
+.strip > div,
+.icon,
+.source {
+  transition:
+    background-color 110ms,
+    color 110ms,
+    opacity 110ms;
+}
+button:not(:disabled):active {
+  filter: brightness(0.94);
+}
+aside {
+  width: 252px;
+}
+aside header,
+.tabs {
+  height: 48px;
+}
+aside header {
+  font-size: 18px;
+  letter-spacing: -0.65px;
+  gap: 9px;
+}
+aside header .icon:hover,
+.tools .icon:hover,
+.tabs .icon:hover {
+  color: var(--text);
+}
+.sidebarTitle {
+  font-size: 13px;
+  margin-top: 10px;
+}
+.sidebarTitle .icon {
+  color: var(--blue);
+}
+aside .search {
+  border-radius: 7px;
+  height: 32px;
+}
+nav {
+  padding: 10px;
+}
+.source {
+  border-radius: 6px;
+  padding-right: 3px;
+}
+.source:hover,
+.source:focus-within {
+  background: var(--hover);
+}
+.source > button:first-child {
+  padding: 8px 4px;
+  gap: 7px;
+}
+.source .icon,
+.strip > div:not(.current) > .icon {
+  opacity: 0;
+}
+.source:hover .icon,
+.source:focus-within .icon,
+.strip > div:hover > .icon,
+.strip > div:focus-within > .icon {
+  opacity: 1;
+}
+.source .icon:hover:not(:disabled),
+.strip .icon:hover:not(:disabled) {
+  background: var(--rule);
+  color: var(--text);
+}
+.group {
+  font-size: 12px;
+  font-weight: 500;
+  padding: 9px 0 5px 21px;
+}
+.group small {
+  font-size: 11px;
+}
+.relation {
+  padding-left: 27px;
+}
+.relation button {
+  height: 29px;
+}
+.relation button:first-child svg {
+  opacity: 0.56;
+}
+.relation:hover button:first-child svg,
+.relation button[aria-expanded="true"] svg {
+  opacity: 1;
+}
+.relation button + button {
+  gap: 8px;
+}
+.relation:hover button + button {
+  color: var(--text);
+}
+.relation.selected button + button {
+  color: var(--blue);
+  font-weight: 500;
+}
+.field {
+  padding: 5px 9px 5px 55px;
+}
+.newsql {
+  margin-left: 16px;
+}
+.tabs {
+  padding: 0 12px 0 9px;
+  gap: 4px;
+}
+.strip {
+  gap: 3px;
+}
+.strip > div {
+  position: relative;
+  height: 32px;
+  padding: 0 5px 0 2px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  gap: 3px;
+}
+.strip > div:hover {
+  background: var(--hover);
+}
+.strip > div.current {
+  background: var(--tab);
+  border-color: var(--rule);
+}
+.strip button:first-child {
+  border-radius: 6px;
+  padding: 0 10px;
+  min-width: 88px;
+  justify-content: flex-start;
+}
+.strip button:first-child:hover:not(:disabled) {
+  background: transparent;
+}
+.strip .current:after {
+  display: none;
+}
+.strip .current button:first-child {
+  font-weight: 500;
+}
+.strip .dirty:not(:hover):not(:focus-within) .icon {
+  opacity: 1;
+}
+.dirty:not(:hover):not(:focus-within) .icon svg {
+  display: none;
+}
+.dirty:not(:hover):not(:focus-within) .icon:after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--blue);
+}
+.switcher {
+  position: relative;
+  min-width: 0;
+  max-width: 28%;
+  flex: none;
+}
+.switcher .connection {
+  max-width: 100%;
+  font-size: 13px;
+  gap: 7px;
+}
+.connection[aria-expanded="true"] {
+  background: var(--hover);
+}
+.chooser {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  z-index: 8;
+  min-width: 230px;
+  max-width: min(320px, 90vw);
+  max-height: 70vh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  background: var(--base);
+  box-shadow: 0 8px 22px var(--shade);
+  padding: 5px;
+  border-radius: 9px;
+}
+.chooser > small {
+  display: block;
+  margin: 7px 9px;
+}
+.chooser button {
+  width: 100%;
+  text-align: left;
+  justify-content: flex-start;
+  padding: 9px;
+  gap: 10px;
+}
+.chooser span {
+  flex: 1;
+}
+.chooser span small {
+  display: block;
+  margin-top: 2px;
+}
+.chooser button:last-child {
+  margin-top: 3px;
+  color: var(--blue);
+}
+.tools .primary,
+dialog .primary,
+.cell-tools .primary {
+  border-radius: 6px;
+}
+.tools .icon:hover:not(:disabled),
+.results button:hover:not(:disabled) {
+  background: var(--panel);
+  color: var(--text);
+}
+.code .cm-editor {
+  line-height: 1.65;
+}
+.code .cm-content {
+  padding-block: 16px;
+}
+.grid th button {
+  font-size: 12.5px;
+  gap: 7px;
+}
+.grid th button:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+.grid td[data-editable] {
+  cursor: text;
+}
+.grid tbody tr:hover td {
+  background: var(--bar);
+}
+.grid td[data-editable]:hover {
+  background: var(--focusCell);
+  outline: 1px solid var(--blue);
+  outline-offset: -1px;
+}
+.grid td.editing {
+  position: relative;
+  min-width: 92px;
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  background: var(--focusCell);
+}
+.cell-input {
+  position: absolute;
+  inset: 2px;
+  resize: none;
+  margin: 0;
+  outline: 0;
+  line-height: 19px;
+  padding: 5px 12px;
+  width: calc(100% - 4px);
+  height: calc(100% - 4px);
+  overflow: auto;
+  white-space: pre;
+  display: block;
+}
+.cell-tools {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bar);
+}
+.edit-details {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+}
+.edit-details span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.edit-details span[role="alert"] {
+  white-space: normal;
+  color: var(--bad);
+  max-height: 62px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.cell-tools label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.cell-tools input {
+  accent-color: var(--accent);
+}
+.cell-tools .primary {
+  padding: 7px 12px;
+}
+@media (hover: none) {
+  .source .icon,
+  .strip > div:not(.current) > .icon {
+    opacity: 1;
+  }
+}
+@media (max-width: 740px) {
+  aside {
+    width: min(302px, 88vw);
+  }
+  .tabs {
+    padding-inline: 6px;
+  }
+  .switcher {
+    max-width: 65px;
+  }
+  .switcher .connection span {
+    display: none;
+  }
+  .strip button:first-child {
+    min-width: 65px;
+    max-width: 135px;
+    padding-inline: 5px;
+  }
+  .cell-tools {
+    padding-inline: 6px;
+    gap: 4px;
+  }
+  .edit-details small {
+    font-size: 11px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+  }
+  .cell-input {
+    padding-inline: 6px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app * {
+    transition: none;
+  }
+}
+
+/* The two header areas share a single full-width macOS title bar. */
+.app {
+  --window-controls: 90px;
+}
+aside header,
+.tabs {
+  -webkit-user-select: none;
+  user-select: none;
+}
+aside header {
+  padding-left: var(--window-controls);
+  font-size: 15px;
+  gap: 5px;
+}
+
+main:first-child .tabs {
+  padding-left: var(--window-controls);
+}
+.tabs > .spacer {
+  min-width: 48px;
+  align-self: stretch;
+}
+@media (max-width: 740px) {
+  .tabs {
+    padding-left: var(--window-controls);
+  }
+  .tabs > .spacer {
+    min-width: 22px;
+  }
+}
+
+.app.windows {
+  --window-controls: 12px;
+  font-family: "Segoe UI", sans-serif;
+  --mono: Consolas, monospace;
+}
+aside header .querydeck {
+  width: 27px;
+  flex: none;
+}
+aside header .icon {
+  flex: none;
+}
+.release {
+  display: grid;
+  gap: 14px;
+}
+.release > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 500;
+}
+.release small {
+  margin: 0 0 0 auto;
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 400;
+}
+.release p {
+  margin: 0;
+  line-height: 1.55;
+}
+.relation button:first-child {
+  width: 25px;
+  flex: none;
+  justify-content: center;
+}
+.chooser span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (hover: none), (max-width: 740px) {
+  .source .icon,
+  .strip > div:not(.current) > .icon {
+    opacity: 1;
+  }
+  .source .icon {
+    width: 30px;
+    height: 30px;
+  }
+}
+
+.source.working > button:first-child {
+  color: var(--blue);
+  font-weight: 500;
+}
+.travel {
+  display: flex;
+  align-items: center;
+  margin-inline: 3px;
+  gap: 1px;
+}
+.travel .icon {
+  width: 25px;
+  height: 28px;
+}
+.switcher .connection {
+  height: 40px;
+  padding: 3px 8px;
+  max-width: 100%;
+}
+.connection-text,
+.tab-text {
+  text-align: left;
+  min-width: 0;
+}
+.connection-text span,
+.connection-text small,
+.tab-text small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.connection-text span {
+  font-weight: 500;
+  color: var(--text);
+}
+.connection-text small,
+.tab-text small {
+  color: var(--sub);
+  font-size: 11px;
+  margin-top: 1px;
+}
+.switcher .chooser {
+  left: 0;
+  right: auto;
+  width: 310px;
+}
+.switcher .chooser button span {
+  white-space: normal;
+}
+.chooser button small {
+  color: var(--sub);
+}
+@media (max-width: 740px) {
+  .tabs .switcher {
+    max-width: 100px;
+  }
+  .tabs .switcher .connection {
+    gap: 3px;
+    padding-inline: 2px;
+  }
+  .tabs .switcher .connection span {
+    display: block;
+  }
+  .tabs .switcher .connection-text small {
+    display: none;
+  }
+  .tabs .switcher .chooser {
+    position: fixed;
+    top: 48px;
+    left: 12px;
+    max-width: calc(100vw - 24px);
+  }
+  .travel {
+    margin: 0;
+  }
+  .travel .icon {
+    width: 23px;
+  }
+  .tabs .strip button:first-child {
+    min-width: 48px;
+  }
+}
+@media (max-width: 560px) {
+  .app main .tabs {
+    display: grid;
+    height: 86px;
+    grid-template-columns: var(--window-controls) auto minmax(0, 1fr) auto auto;
+    grid-template-rows: 44px 38px;
+    gap: 0 4px;
+    padding: 0 7px 4px 0;
+  }
+  .tabs > button[aria-label="Show sidebar"] {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .tabs .switcher {
+    grid-column: 3;
+    grid-row: 1;
+    max-width: 100%;
+  }
+  .tabs .switcher .connection-text small {
+    display: block;
+  }
+  .tabs .travel {
+    grid-column: 4/6;
+    grid-row: 1;
+  }
+  .tabs .travel .icon {
+    width: 32px;
+  }
+  .tabs > .strip {
+    grid-column: 1/5;
+    grid-row: 2;
+    margin-left: 7px;
+  }
+  .tabs > .spacer {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .tabs > button[aria-label="New query"] {
+    grid-column: 5;
+    grid-row: 2;
+  }
+}
+@media (min-width: 741px) and (hover: hover) {
+  .source {
+    position: relative;
+  }
+  .source:not(:hover):not(:focus-within) .profile-actions {
+    position: absolute;
+    right: 3px;
+  }
+}
+aside .sources {
+  overflow: auto;
+  max-height: 30%;
+  padding: 0 10px 9px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.sources .working {
+  background: var(--tint);
+}
+.sources .working .connection-text span {
+  color: var(--blue);
+}
+.sources .source > button:first-child {
+  min-width: 0;
+  padding: 6px 8px;
+}
+.sources .source > button > span {
+  flex: 1;
+  text-align: left;
+  min-width: 0;
+}
+.profile-name span,
+.profile-name small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.profile-name small {
+  color: var(--sub);
+  font-size: 11px;
+  font-weight: 400;
+  margin-top: 1px;
+}
+aside .available {
+  margin: 6px 12px;
+  color: var(--blue);
+  background: var(--tint);
+  font-weight: 500;
+  min-height: 32px;
+}
+.relation-menu small {
+  margin: 3px 9px 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--sub);
+}
+.structure-create td button {
+  color: var(--blue);
+  padding: 6px 0;
+  gap: 5px;
+}
+.structure-create td {
+  background: var(--bar);
+}
+aside .switcher .connection span {
+  display: block;
+}
+aside .switcher .connection-text small {
+  display: block;
+}
+aside .switcher .chooser button small {
+  overflow-wrap: anywhere;
+}

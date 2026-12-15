@@ -1,0 +1,25 @@
+/target/
+/dist/
+/node_modules/
+/Strata.app/
+.DS_Store
+*.sqlite
+*.sqlite-*
+
+/QueryDeck.app/
+
+# Local user databases, sidecars and connection secrets
+*.db
+*.db-*
+*.sqlite3
+*.sqlite3-*
+.env
+.env.*
+!.env.example
+*.p12
+*.pfx
+*.key
+
+# Local test output and work logs (contain machine paths)
+/screenshots/
+/evidence/

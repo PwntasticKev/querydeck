@@ -1,0 +1,95 @@
+.row-fields {
+  max-height: 50vh;
+  overflow: auto;
+  margin-block: 12px;
+}
+.row-fields > div {
+  display: grid;
+  grid-template-columns: minmax(80px, 1fr) 100px 1.6fr;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--hair);
+  overflow-wrap: anywhere;
+}
+.row-fields textarea {
+  min-height: 38px;
+}
+.row-change footer {
+  flex-wrap: wrap;
+}
+.row-change p {
+  line-height: 1.5;
+}
+.row-change pre {
+  max-height: 24vh;
+}
+.app .danger {
+  color: var(--bad);
+}
+.grid td.row-number {
+  cursor: pointer;
+  color: var(--sub);
+}
+.grid tr:hover td.row-number,
+.grid td.row-number:focus-visible {
+  color: var(--blue);
+  background: var(--tint);
+}
+.grid td.row-number:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+.table-view {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  background: var(--bar);
+  border-bottom: 1px solid var(--line);
+  padding: 3px 10px;
+  color: var(--blue);
+}
+.table-view > button:first-child {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.review .pair label {
+  min-width: 0;
+}
+@media (max-width: 540px) {
+  .row-fields > div {
+    grid-template-columns: 1fr 100px;
+  }
+  .row-fields textarea {
+    grid-column: 1/-1;
+  }
+  .results:has(.insert-action) button {
+    padding-inline: 5px;
+  }
+  .results:has(.insert-action) button:not(.icon) svg:not(.lucide-download) {
+    display: none;
+  }
+  .results:has(.search) .insert-action,
+  .results:has(.search) .view-action {
+    display: none;
+  }
+  .row-change footer .spacer {
+    display: none;
+  }
+  .row-change footer button {
+    padding-inline: 5px;
+  }
+}
+.copy-value {
+  color: var(--sub);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 540px) {
+  .row-fields .copy-value {
+    grid-column: 1/-1;
+  }
+}

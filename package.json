@@ -1,0 +1,31 @@
+{
+  "name": "querydeck",
+  "version": "0.4.0",
+  "description": "QueryDeck desktop SQL client for macOS and Windows",
+  "scripts": {
+    "test": "npm run build && cargo test --offline --locked -j 4 && node --test tests/bulk.cjs tests/tab-order.cjs tests/navigation.cjs tests/review.cjs tests/outline.cjs tests/origin.cjs tests/engines.cjs tests/profiles.cjs tests/release.cjs tests/format.cjs tests/rows.cjs tests/schema.cjs tests/table-tools.cjs && node tests/ui.cjs && node tests/history-ui.cjs && node tests/history-ui.cjs --flow",
+    "icons": "node ui/icons.cjs",
+    "build": "esbuild ui/app.jsx --bundle --minify --outfile=dist/app.js",
+    "package:windows": "npm run build && node windows/package.cjs",
+    "start": "npm run build && cargo run",
+    "benchmark:workflows": "npm run build && cargo build --offline --locked -j 4 --bin fixture && node tests/workflows.cjs",
+    "benchmark": "npm run build && cargo build --offline --locked -j 4 --bin fixture && node tests/bench.cjs"
+  },
+  "type": "commonjs",
+  "dependencies": {
+    "@codemirror/lang-sql": "^6.10.0",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
+    "@lezer/highlight": "^1.2.5",
+    "codemirror": "^6.0.2",
+    "esbuild": "^0.28.2",
+    "lucide-react": "^1.92.0",
+    "playwright": "^1.66.0",
+    "prettier": "^3.10.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sql-formatter": "^15.10.1"
+  },
+  "private": true
+}

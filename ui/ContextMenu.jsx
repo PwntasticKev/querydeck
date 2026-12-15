@@ -1,0 +1,60 @@
+import React, { useLayoutEffect, useRef } from "react";
+import { useBackdrop } from "./shared";
+
+export function menuPosition(e) {
+  e.preventDefault();
+  const rect = e.currentTarget.getBoundingClientRect();
+  return { x: e.clientX || rect.left, y: e.clientY || rect.bottom };
+}
+
+export function ContextMenu({
+  target: { x, y },
+  name,
+  close,
+  children,
+  className = "",
+}) {
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    node.showModal();
+    const fit = () => {
+      node.style.left =
+        Math.max(6, Math.min(x, innerWidth - node.offsetWidth - 6)) + "px";
+      node.style.top =
+        Math.max(6, Math.min(y, innerHeight - node.offsetHeight - 6)) + "px";
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => {
+      window.removeEventListener("resize", fit);
+      node.close();
+    };
+  }, [x, y]);
+  function navigate(e) {
+    if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) return;
+    e.preventDefault();
+    const items = Array.from(ref.current.querySelectorAll("button:enabled"));
+    const i = items.indexOf(document.activeElement);
+    const step = e.key === "ArrowDown" ? 1 : -1;
+    const next =
+      e.key === "Home"
+        ? 0
+        : e.key === "End"
+          ? items.length - 1
+          : (i + step + items.length) % items.length;
+    items[next]?.focus();
+  }
+  return (
+    <dialog
+      ref={ref}
+      {...useBackdrop(close)}
+      className={"tab-actions " + className}
+      aria-label={"Actions for " + name}
+      onCancel={close}
+      onKeyDown={navigate}
+    >
+      {children}
+    </dialog>
+  );
+}

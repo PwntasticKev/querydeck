@@ -1,0 +1,63 @@
+// Avoid matching late host replies after the WebView reloads.
+let serial = crypto.getRandomValues(new Uint32Array(1))[0] * 1048576;
+const pending = new Map();
+window.receive = (reply) => {
+  const job = pending.get(reply.id);
+  if (!job) return;
+  pending.delete(reply.id);
+  if (reply.cancelled)
+    job.reject(
+      Object.assign(
+        new Error(
+          "Query cancelled. Earlier statements may have committed. Check the transaction before continuing.",
+        ),
+        { cancelled: true },
+      ),
+    );
+  else if (reply.error)
+    job.reject(
+      Object.assign(new Error(reply.error), {
+        retired: reply.retired === true,
+      }),
+    );
+  else job.resolve(reply);
+};
+export function call(op, args = {}, onStart) {
+  const id = ++serial;
+  onStart?.(id);
+  return new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject });
+    try {
+      window.ipc.postMessage(JSON.stringify({ id, op, ...args }));
+    } catch (e) {
+      pending.delete(id);
+      reject(e);
+    }
+  });
+}
+export function saved(key, fallback) {
+  try {
+    return JSON.parse(localStorage.getItem(key)) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+export function save(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    console.warn("Profile storage unavailable");
+  }
+}
+
+// The server has already removed a queued request from consideration.
+// Retire its promise immediately so the tab need not wait for the query ahead.
+export async function cancelRequest(db, requestId) {
+  const { data } = await call("cancel", { db, requestId });
+  if (data.state !== "queued") return;
+  const job = pending.get(requestId);
+  pending.delete(requestId);
+  job?.reject(
+    Object.assign(new Error("Cancelled before execution."), { queued: true }),
+  );
+}

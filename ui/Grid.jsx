@@ -1,0 +1,688 @@
+import React, { useState, useRef, useMemo, useLayoutEffect } from "react";
+import {
+  SquareTerminal,
+  ListFilter,
+  ArrowUp,
+  ArrowDown,
+  ChevronRight,
+  ChevronLeft,
+  KeyRound,
+  Hash,
+  CalendarDays,
+  CaseSensitive,
+  RefreshCw,
+  Download,
+  Search,
+  Table2,
+  Workflow,
+  CheckCircle2,
+  X,
+  LockKeyhole,
+  Columns3,
+  PenLine,
+  Plus,
+} from "lucide-react";
+import { call } from "./ipc";
+import { Icon } from "./shared";
+import { QueryColumns } from "./QueryColumns";
+import { RowChange } from "./RowChange";
+import { TableView, viewLabel } from "./TableView";
+import { ExportTable } from "./ExportTable";
+import { Column } from "./Column";
+import { Inline, EditTools, useCellEditor } from "./Inline";
+import {
+  filterRows,
+  sortRows,
+  restoreSort,
+  keyPairs,
+  keysEditable,
+  isBinary,
+} from "./rows.mjs";
+import { pageSize } from "./tableTools.mjs";
+import { PageNumber } from "./PageNumber";
+const none = [];
+function typeIcon(name, rows, i, keys) {
+  if (keys.includes(name)) return KeyRound;
+  const v = rows.find((row) => row[i] != null)?.[i];
+  if (/^-?\d+(\.\d+)?$/.test(v)) return Hash;
+  if (/^\d{4}-\d\d-\d\d/.test(v)) return CalendarDays;
+  return CaseSensitive;
+}
+function renderCell(index, name, value, edit, keyDown) {
+  const status =
+    name === "status" && ["active", "pending", "inactive"].includes(value);
+  return (
+    <td
+      key={index}
+      tabIndex={edit ? 0 : undefined}
+      data-editable={edit ? "" : undefined}
+      title={edit ? "Click to edit · " + (value ?? "null") : (value ?? "null")}
+      onClick={edit}
+      onKeyDown={edit ? keyDown : undefined}
+    >
+      {value === null ? (
+        <i className="null">null</i>
+      ) : status ? (
+        <span className={"state " + value}>
+          <i />
+          {value}
+        </span>
+      ) : (
+        value
+      )}
+    </td>
+  );
+}
+const Row = React.memo(function Row({
+  row,
+  number,
+  columns,
+  keys,
+  editable,
+  alter,
+  begin,
+  editor,
+  rename,
+  rowAction,
+}) {
+  const pairs = keyPairs(row, columns, keys);
+  const keysOk = editable && keysEditable(pairs);
+  const editing = editor?.draft.column;
+  // Share handlers across cells. The first column contains the row number.
+  function edit(event) {
+    const cell = event.currentTarget;
+    const index = cell.cellIndex - 1;
+    begin(cell, row, columns[index], row[index], pairs);
+  }
+  function keyDown(event) {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      edit(event);
+    }
+  }
+  return (
+    <tr>
+      {rowAction ? (
+        <td
+          role="button"
+          tabIndex={0}
+          className="row-number"
+          title="Duplicate or delete row"
+          aria-label={"Row actions " + number}
+          onClick={() => rowAction({ row })}
+          onKeyDown={(e) => {
+            if ((e.key === "Enter" || e.key === " ") && !e.repeat) {
+              e.preventDefault();
+              rowAction({ row });
+            }
+          }}
+        >
+          {number}
+        </td>
+      ) : (
+        <td>{number}</td>
+      )}
+      {row.map((value, i) => {
+        const column = columns[i];
+        if (editor && column === editing)
+          return <Inline key={i} editor={editor} />;
+        const canEdit = keysOk && !keys.includes(column) && !isBinary(value);
+        return renderCell(i, column, value, canEdit ? edit : null, keyDown);
+      })}
+      {alter && (
+        <td>
+          <button
+            aria-label={"Rename " + row[0]}
+            onClick={() => rename({ from: row[0] })}
+          >
+            <PenLine size={13} />
+            Rename
+          </button>
+        </td>
+      )}
+    </tr>
+  );
+});
+function Results({
+  tab,
+  load,
+  error,
+  engine,
+  connection,
+  onSchema,
+  patchResult,
+  openDraft,
+  exportTable,
+  dismissExport,
+}) {
+  const editor = useCellEditor({ tab, load, patchResult });
+  const [chooseExport, choose] = useState(false);
+  const [action, setAction] = useState(null);
+  const [view, setView] = useState(false);
+  const [project, setProject] = useState(() => !!tab.gridView.current?.project);
+  const [column, setColumn] = useState(null);
+  const [saved] = useState(() => tab.gridView.current);
+  const [requestedPage, setPage] = useState(saved?.page ?? 0);
+  const scroll = useRef(null);
+  function turn(next) {
+    setPage(next);
+    scroll.current?.scrollTo(0, 0);
+  }
+  const [filter, find] = useState(saved?.filter ?? null),
+    [savedSort, order] = useState(saved?.sort ?? null),
+    [schema, show] = useState(saved?.schema ?? false);
+  const focusFilter = useRef(false);
+  const restore = useRef(saved);
+  useLayoutEffect(() => {
+    const previous = restore.current;
+    restore.current = null;
+    scroll.current.scrollTo(previous?.left ?? 0, previous?.top ?? 0);
+  }, [tab.offset]);
+  useLayoutEffect(() => {
+    const node = scroll.current;
+    return () => {
+      tab.gridView.current = {
+        schema,
+        filter,
+        sort: savedSort,
+        page: requestedPage,
+        top: node.scrollTop,
+        left: node.scrollLeft,
+      };
+    };
+  }, [tab.gridView, schema, filter, savedSort, requestedPage]);
+  const { table, fields = none, offset = 0, grid, ms, busy } = tab;
+  const keys = useMemo(
+    () => fields.filter((r) => r[2] === "1").map((r) => r[0]),
+    [fields],
+  );
+  const unsafeKey =
+    engine === "SQLite" &&
+    fields.some(
+      ([, type, pk]) => pk === "1" && (!type || /blob|^any$/i.test(type)),
+    );
+  const editable =
+    (tab.kind === "table" || !!tab.source) &&
+    keys.length > 0 &&
+    !schema &&
+    !unsafeKey;
+  const structure = useMemo(
+    () =>
+      schema && {
+        columns: ["Column", "Type", "Primary key"],
+        rows: fields.map(([n, t, k]) => [n, t, k === "1" ? "Yes" : "No"]),
+      },
+    [schema, fields],
+  );
+  const {
+    columns = none,
+    rows = none,
+    affected,
+    truncated,
+  } = structure || (grid ?? {});
+  const sort = useMemo(
+    () => restoreSort(columns, savedSort),
+    [columns, savedSort],
+  );
+  // Filtering and sorting run only when the data, filter or sort changes,
+  // not on every inline edit keystroke.
+  const visible = useMemo(
+    () => sortRows(filterRows(rows, filter), sort),
+    [rows, filter, sort],
+  );
+  const glyphs = useMemo(
+    () => columns.map((name, i) => typeIcon(name, rows, i, keys)),
+    [columns, rows, keys],
+  );
+  const page = Math.min(
+    requestedPage,
+    Math.max(0, Math.ceil(visible.length / pageSize) - 1),
+  );
+  const start = table ? 0 : page * pageSize;
+  const displayed = table ? visible : visible.slice(start, start + pageSize);
+  const fullTable = tab.kind === "table" && !schema;
+  const alter = schema && tab.kind === "table" && grid && !busy;
+  async function exportFile() {
+    const csv = [columns, ...visible]
+      .map((row) =>
+        row
+          .map((v) => (v === null ? "" : '"' + v.replaceAll('"', '""') + '"'))
+          .join(","),
+      )
+      .join("\r\n");
+    try {
+      await call("export", { csv });
+    } catch (e) {
+      error(e.message);
+    }
+  }
+  async function applyView(browse) {
+    const message = await load(0, true, browse);
+    if (!message) {
+      turn(0);
+      find(null);
+      order(null);
+    }
+    return message;
+  }
+  function reset() {
+    find(null);
+    order(null);
+    show(!schema);
+  }
+  return (
+    <section className={tab.plan ? "grid plan" : "grid"}>
+      {editor.draft ? (
+        <EditTools editor={editor} connection={connection} grid={grid} />
+      ) : (
+        <div className="tools results">
+          {table ? (
+            <>
+              <button
+                className={!schema ? "chosen" : ""}
+                onClick={() => schema && reset()}
+              >
+                <Table2 size={15} />
+                Data
+              </button>
+              <button
+                className={schema ? "chosen" : ""}
+                onClick={() => !schema && reset()}
+              >
+                <Columns3 size={15} />
+                Structure
+              </button>
+            </>
+          ) : (
+            <>
+              <span className="resultTitle" title={tab.plan ?? undefined}>
+                {tab.plan ? (
+                  <>
+                    <Workflow size={16} />
+                    Query plan
+                  </>
+                ) : (
+                  <>
+                    <Table2 size={16} />
+                    Results
+                  </>
+                )}
+              </span>
+              {grid && !tab.error && (
+                <span className="duration">
+                  <CheckCircle2 size={14} />
+                  {ms.toFixed(2)} ms
+                </span>
+              )}
+            </>
+          )}
+          {alter && (
+            <button
+              className="addColumn"
+              onClick={() => setColumn({})}
+              aria-label="Add column"
+            >
+              <Plus size={15} />
+              <span className="wide">Add column</span>
+            </button>
+          )}
+          <div className="spacer" />
+          {tab.kind === "table" && !!keys.length && !schema && (
+            <Icon
+              label="Insert row"
+              className="icon insert-action"
+              glyph={Plus}
+              disabled={!grid || busy}
+              onClick={() => setAction({})}
+            />
+          )}
+          {table && !schema && (
+            <Icon
+              label="Filter and sort table"
+              className="icon view-action"
+              glyph={ListFilter}
+              disabled={!grid || busy}
+              onClick={() => setView(true)}
+            />
+          )}
+          {table && (
+            <Icon
+              label="Query columns"
+              className="icon projection-action"
+              glyph={SquareTerminal}
+              disabled={busy || !grid?.columns?.length}
+              onClick={() => setProject(true)}
+            />
+          )}
+          {filter !== null ? (
+            <label className="search">
+              <input
+                aria-label="Filter rows"
+                autoFocus={focusFilter.current}
+                placeholder={table ? "Find on page…" : "Filter rows…"}
+                value={filter}
+                onChange={(e) => {
+                  turn(0);
+                  find(e.target.value);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") find(null);
+                }}
+              />
+              <Icon
+                label="Clear filter"
+                glyph={X}
+                onClick={() => {
+                  turn(0);
+                  find(null);
+                }}
+              />
+            </label>
+          ) : (
+            <Icon
+              label="Filter rows"
+              glyph={Search}
+              onClick={() => {
+                focusFilter.current = true;
+                find("");
+              }}
+              disabled={!columns.length}
+            />
+          )}
+          {table && (
+            <Icon
+              label="Refresh rows"
+              glyph={RefreshCw}
+              disabled={busy}
+              onClick={() => load(offset)}
+            />
+          )}
+          <button
+            onClick={fullTable ? () => choose(true) : exportFile}
+            aria-label={fullTable ? "Export CSV" : undefined}
+            disabled={busy || !columns.length}
+            title={
+              fullTable
+                ? "Export this page or the whole table as CSV"
+                : table && !schema
+                  ? "Export only this page (" + visible.length + " rows) as CSV"
+                  : "Export all filtered rows in this result as CSV"
+            }
+          >
+            <Download size={15} />
+            <span className="wide">
+              {table && !schema && !fullTable ? "Export page" : "Export"}
+            </span>
+          </button>
+        </div>
+      )}
+      {chooseExport && fullTable && grid && (
+        <ExportTable
+          tab={tab}
+          connection={connection}
+          count={visible.length}
+          close={() => choose(false)}
+          page={() => {
+            choose(false);
+            exportFile();
+          }}
+          all={() => {
+            choose(false);
+            exportTable();
+          }}
+        />
+      )}
+      {tab.exportNotice && (
+        <div className="table-view" role="status">
+          {tab.exportNotice}
+          <Icon
+            label="Dismiss export message"
+            glyph={X}
+            onClick={dismissExport}
+          />
+        </div>
+      )}
+      {tab.browse && !schema && (
+        <div className="table-view">
+          <button
+            disabled={!grid || busy}
+            onClick={() => setView(true)}
+            title={viewLabel(tab.browse)}
+          >
+            {viewLabel(tab.browse)}
+          </button>
+          <Icon
+            label="Clear table view"
+            glyph={X}
+            disabled={busy}
+            onClick={async () => {
+              const message = await applyView(null);
+              if (message) error(message);
+            }}
+          />
+        </div>
+      )}
+      <div className="scroll" ref={scroll}>
+        {tab.error ? (
+          <div className="error" role="alert">
+            {tab.error}
+          </div>
+        ) : !grid ? (
+          <p>{busy ? "Loading…" : "Run a query to see results here."}</p>
+        ) : !columns.length ? (
+          <p>Statement completed · {affected} rows affected</p>
+        ) : (
+          <>
+            <table>
+              <thead>
+                <tr>
+                  <th></th>
+                  {columns.map((name, i) => {
+                    const Glyph = glyphs[i];
+                    return (
+                      <th key={i}>
+                        <button
+                          title={
+                            table && !schema
+                              ? "Sort this page"
+                              : "Sort loaded rows"
+                          }
+                          onClick={() => {
+                            turn(0);
+                            order(
+                              sort?.i === i
+                                ? sort.sign === 1
+                                  ? { i, name, sign: -1 }
+                                  : null
+                                : { i, name, sign: 1 },
+                            );
+                          }}
+                        >
+                          <Glyph size={15} />
+                          {name}
+                          {sort?.i === i &&
+                            (sort.sign === 1 ? (
+                              <ArrowUp size={13} />
+                            ) : (
+                              <ArrowDown size={13} />
+                            ))}
+                        </button>
+                      </th>
+                    );
+                  })}
+                  {alter && <th aria-label="Column actions" />}
+                </tr>
+              </thead>
+              {/* Keep the old page inert during a load without rebuilding each cell. */}
+              <tbody inert={!!busy}>
+                {displayed.map((row, index) => (
+                  <Row
+                    key={index}
+                    row={row}
+                    number={start + index + 1 + (schema ? 0 : offset)}
+                    columns={columns}
+                    keys={keys}
+                    editable={editable}
+                    alter={alter}
+                    begin={editor.begin}
+                    editor={editor.draft?.row === row ? editor : null}
+                    rename={setColumn}
+                    rowAction={
+                      tab.kind === "table" && keys.length > 0 && !schema
+                        ? setAction
+                        : null
+                    }
+                  />
+                ))}
+                {alter && (
+                  <tr className="structure-create">
+                    <td></td>
+                    <td colSpan={4}>
+                      <button
+                        aria-label="Add column at end"
+                        onClick={() => setColumn({})}
+                      >
+                        <Plus size={15} />
+                        Add column
+                      </button>
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+            {!visible.length && (
+              <p>{filter ? "No matching rows" : "No rows returned"}</p>
+            )}
+          </>
+        )}
+      </div>
+      <footer>
+        <span>
+          {visible.length}{" "}
+          {schema ? "columns" : visible.length === 1 ? "row" : "rows"}
+          {!table && truncated ? " · limit reached" : ""}
+        </span>
+        {!table && visible.length > pageSize && (
+          <>
+            <Icon
+              label="Previous page"
+              disabled={!page}
+              glyph={ChevronLeft}
+              onClick={() => turn(page - 1)}
+            />
+            <PageNumber
+              current={page + 1}
+              total={Math.ceil(visible.length / pageSize)}
+              busy={busy}
+              go={(n) => turn(n - 1)}
+            />
+            <Icon
+              label="Next page"
+              glyph={ChevronRight}
+              disabled={start + pageSize >= visible.length}
+              onClick={() => turn(page + 1)}
+            />
+          </>
+        )}
+        {table && !schema && (
+          <>
+            <Icon
+              label="Previous page"
+              disabled={!offset || busy}
+              glyph={ChevronLeft}
+              onClick={() => load(offset - pageSize)}
+            />
+            <PageNumber
+              current={offset / pageSize + 1}
+              busy={busy}
+              go={(n) => load((n - 1) * pageSize, true)}
+            />
+            <Icon
+              label="Next page"
+              glyph={ChevronRight}
+              disabled={!truncated || busy}
+              onClick={() => load(offset + pageSize)}
+            />
+          </>
+        )}
+        <div className="spacer" />
+        {alter ? (
+          <span>Review SQL before applying</span>
+        ) : editable ? (
+          <span>
+            <PenLine size={13} />
+            {tab.resultEdited
+              ? "Saved · Rerun to refresh"
+              : "Click a cell to edit"}
+          </span>
+        ) : (
+          <span>
+            <LockKeyhole size={12} />
+            <span className="wide" title={grid?.readOnlyReason}>
+              Read only
+            </span>
+          </span>
+        )}
+        <span className="engine wide">{engine}</span>
+      </footer>
+      {action && grid && (
+        <RowChange
+          tab={tab}
+          row={action.row}
+          connection={connection}
+          close={() => setAction(null)}
+          reload={() => load(offset)}
+        />
+      )}
+      {view && grid && (
+        <TableView
+          tab={tab}
+          connection={connection}
+          apply={applyView}
+          close={() => setView(false)}
+        />
+      )}
+      {project && grid && !busy && !tab.error && (
+        <QueryColumns
+          grid={grid}
+          fields={fields}
+          engine={engine}
+          connection={connection}
+          close={() => setProject(false)}
+          open={openDraft}
+        />
+      )}
+      {column && (
+        <Column
+          tab={tab}
+          connection={connection}
+          from={column.from}
+          close={() => setColumn(null)}
+          refresh={async (change) => {
+            find(null);
+            order(null);
+            await onSchema(change);
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+// A keystroke updates the draft, not the previously executed result.
+export const Grid = React.memo(Results, (a, b) => {
+  if (a.tab.table || b.tab.table) return false;
+  return (
+    a.tab.id === b.tab.id &&
+    a.tab.grid === b.tab.grid &&
+    a.tab.fields === b.tab.fields &&
+    a.tab.source === b.tab.source &&
+    a.tab.plan === b.tab.plan &&
+    a.tab.resultEdited === b.tab.resultEdited &&
+    a.tab.ms === b.tab.ms &&
+    a.tab.busy === b.tab.busy &&
+    a.tab.error === b.tab.error &&
+    a.connection === b.connection &&
+    a.engine === b.engine
+  );
+});

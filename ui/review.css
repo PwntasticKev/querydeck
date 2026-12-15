@@ -1,0 +1,39 @@
+.app dialog:has(.review) {
+  width: min(570px, 94vw);
+}
+.review .destination {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.review pre {
+  padding: 12px;
+  max-height: 36vh;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--bar);
+  font: 13px/1.55 var(--mono);
+  margin: 6px 0 0;
+}
+.code .cm-tooltip.cm-tooltip-autocomplete {
+  background: var(--base);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  overflow: hidden;
+}
+.code .cm-tooltip-autocomplete ul li[aria-selected] {
+  background: var(--tint);
+  color: var(--blue);
+}
+.code .cm-completionDetail {
+  color: var(--muted);
+  font-style: normal;
+}
+@media (max-width: 460px) {
+  .editor .tools kbd {
+    display: none;
+  }
+}

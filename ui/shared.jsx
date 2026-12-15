@@ -1,0 +1,78 @@
+import React, { useLayoutEffect, useRef } from "react";
+import { X } from "lucide-react";
+export function Icon({ label, glyph: Glyph, ...props }) {
+  return (
+    <button
+      type="button"
+      className="icon"
+      aria-label={label}
+      title={label}
+      {...props}
+    >
+      <Glyph size={16} />
+    </button>
+  );
+}
+// Require both ends of a primary pointer press to land on the backdrop.
+// Dragging out while selecting text must never dismiss a dialog.
+export function useBackdrop(close) {
+  const pressed = useRef(false);
+  function outside(e) {
+    const r = e.currentTarget.getBoundingClientRect();
+    return (
+      e.target === e.currentTarget &&
+      (e.clientX < r.left ||
+        e.clientX >= r.right ||
+        e.clientY < r.top ||
+        e.clientY >= r.bottom)
+    );
+  }
+  return {
+    onPointerDown: (e) => {
+      pressed.current = e.button === 0 && outside(e);
+    },
+    onClick: (e) => {
+      const dismiss = pressed.current && outside(e);
+      pressed.current = false;
+      if (dismiss) close();
+    },
+  };
+}
+export function Modal({ title, close, children, initialFocus }) {
+  const ref = useRef();
+  useLayoutEffect(() => {
+    ref.current.showModal();
+    if (initialFocus) ref.current.querySelector(initialFocus)?.focus();
+  }, [initialFocus]);
+  return (
+    <dialog
+      ref={ref}
+      {...useBackdrop(close)}
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
+      }}
+    >
+      <header>
+        {title}
+        <div className="spacer" />
+        <Icon label="Close" glyph={X} onClick={close} />
+      </header>
+      {children}
+    </dialog>
+  );
+}
+
+// Only unused title-bar space belongs to the window. Leave tab and menu
+// gestures, including clicks on their SVG children, to the controls.
+export function titleBarPress(event) {
+  if (
+    event.button !== 0 ||
+    event.ctrlKey ||
+    event.target.closest("button,.switcher,.strip > div")
+  )
+    return;
+  event.preventDefault();
+  const op = event.detail === 2 ? "zoomWindow" : "dragWindow";
+  window.ipc.postMessage(JSON.stringify({ op }));
+}

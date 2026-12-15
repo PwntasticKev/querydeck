@@ -1,0 +1,203 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+mod desktop;
+mod scripts;
+use querydeck::bridge::Bridge;
+use serde_json::{Value, json};
+use std::cell::RefCell;
+
+use tao::{
+    dpi::LogicalSize,
+    event::{Event, WindowEvent},
+    event_loop::{ControlFlow, EventLoopBuilder},
+    window::WindowBuilder,
+};
+use wry::WebViewBuilder;
+fn main() {
+    if let Err(error) = launch() {
+        eprintln!("QueryDeck startup failed: {error}");
+        #[cfg(windows)]
+        rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Error)
+            .set_title("QueryDeck could not start")
+            .set_description(format!("Check that Microsoft Edge WebView2 is available and your local app data folder is writable.\n\n{error}"))
+            .show();
+        std::process::exit(1);
+    }
+}
+
+fn launch() -> Result<(), Box<dyn std::error::Error>> {
+    let events = EventLoopBuilder::<Message>::with_user_event().build();
+    let builder = WindowBuilder::new()
+        .with_title("QueryDeck")
+        .with_inner_size(LogicalSize::new(1350., 850.));
+    let window = desktop::window(builder)?.build(&events)?;
+    #[cfg(target_os = "macos")]
+    let _menu = desktop::menu()?;
+    let proxy = events.create_proxy();
+    let host_bridge = std::rc::Rc::new(RefCell::new(Bridge::default()));
+    let bridge = host_bridge.clone();
+    let responses = proxy.clone();
+    let window = std::rc::Rc::new(window);
+    let chrome = window.clone();
+    #[cfg(windows)]
+    let mut context = desktop::web_context()?;
+    #[cfg(windows)]
+    let builder = WebViewBuilder::new_with_web_context(&mut context);
+    #[cfg(not(windows))]
+    let builder = WebViewBuilder::new();
+    let view = desktop::configure(builder)
+        .with_general_autofill_enabled(false)
+        .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
+        .with_custom_protocol("strata".into(), |_, request| {
+            let (mime, body): (&str, &[u8]) = match request.uri().path() {
+                "/app.js" => ("text/javascript", include_bytes!("../dist/app.js")),
+                "/app.css" => ("text/css", include_bytes!("../dist/app.css")),
+                _ => ("text/html", include_bytes!("../ui/index.html")),
+            };
+            wry::http::Response::builder()
+                .header("Content-Type", mime)
+                .body(body.into())
+                .unwrap()
+        })
+        .with_navigation_handler(|url| desktop::allowed(&url, cfg!(windows)))
+        .with_url("strata://localhost/")
+        .with_ipc_handler(move |req| {
+            let p = proxy.clone();
+            let msg = serde_json::from_str::<Value>(req.body()).unwrap_or_default();
+            // Start the drag while AppKit still holds the original mouse event.
+            match msg["op"].as_str() {
+                Some("dragWindow") => {
+                    if let Err(error) = chrome.drag_window() {
+                        eprintln!("Window drag failed: {error}");
+                    }
+                    return;
+                }
+                Some("zoomWindow") => {
+                    if chrome.fullscreen().is_none() {
+                        chrome.set_maximized(!chrome.is_maximized());
+                    }
+                    return;
+                }
+                #[cfg(target_os = "macos")]
+                Some("probeupdate") => {
+                    // Signature verification may be slow. Keep automatic
+                    // discovery off both the window and connection threads.
+                    std::thread::spawn(move || {
+                        let reply = match desktop::probe_update() {
+                            Ok(data) => json!({"id":msg["id"],"data":data}),
+                            Err(error) => json!({"id":msg["id"],"error":error}),
+                        };
+                        let _ = p.send_event(Message::Reply(reply));
+                    });
+                    return;
+                }
+                _ => {}
+            }
+            if matches!(
+                msg["op"].as_str(),
+                Some(
+                    "openscript"
+                        | "savescript"
+                        | "exporttable"
+                        | "export"
+                        | "pick"
+                        | "checkupdate"
+                        | "applyupdate"
+                )
+            ) {
+                let _ = p.send_event(Message::Dialog(msg));
+                return;
+            }
+            bridge.borrow_mut().dispatch(req.body(), move |result| {
+                // Serialize large result grids on the connection worker, before
+                // handing off to the native event loop.
+                let _ = p.send_event(Message::Script(format!("window.receive({result})")));
+            })
+        })
+        .build(window.as_ref())?;
+    events.run(move |event, _, flow| {
+        *flow = ControlFlow::Wait;
+        match event {
+            Event::WindowEvent {
+                event: WindowEvent::CloseRequested,
+                ..
+            } => *flow = ControlFlow::Exit,
+            Event::UserEvent(message) => {
+                // Blocking dialogs must run outside the WebView2 callback.
+                let v = match message {
+                    Message::Script(script) => return evaluate(&view, &script),
+                    Message::Reply(v) => v,
+                    Message::Dialog(request) if request["op"] == "exporttable" => {
+                        match rfd::FileDialog::new()
+                            .add_filter("CSV", &["csv"])
+                            .set_file_name("table.csv")
+                            .save_file()
+                        {
+                            None => json!({"id":request["id"],"data":null}),
+                            Some(path)
+                                if !path
+                                    .extension()
+                                    .is_some_and(|s| s.eq_ignore_ascii_case("csv")) =>
+                            {
+                                json!({"id":request["id"],"error":"Use a .csv filename."})
+                            }
+                            Some(path) => {
+                                let proxy = responses.clone();
+                                host_bridge.borrow_mut().dispatch_with_destination(
+                                    &request.to_string(),
+                                    Some(path),
+                                    move |v| {
+                                        let _ = proxy.send_event(Message::Reply(v));
+                                    },
+                                );
+                                return;
+                            }
+                        }
+                    }
+                    Message::Dialog(request) => match dialog(&request) {
+                        Ok(data) => json!({"id":request["id"],"data":data}),
+                        Err(error) => json!({"id":request["id"],"error":error}),
+                    },
+                };
+                evaluate(&view, &format!("window.receive({v})"));
+            }
+            _ => {}
+        }
+    });
+}
+
+fn evaluate(view: &wry::WebView, script: &str) {
+    if let Err(e) = view.evaluate_script(script) {
+        eprintln!("{e}")
+    }
+}
+
+enum Message {
+    Script(String),
+    Dialog(Value),
+    Reply(Value),
+}
+fn dialog(msg: &Value) -> Result<Value, String> {
+    match msg["op"].as_str() {
+        Some("openscript" | "savescript") => scripts::choose(msg),
+        Some("pick") => Ok(json!(rfd::FileDialog::new().pick_file())),
+        Some("export") => {
+            if let Some(path) = rfd::FileDialog::new()
+                .set_file_name("results.csv")
+                .save_file()
+            {
+                std::fs::write(path, msg["csv"].as_str().ok_or("Missing CSV data.")?)
+                    .map_err(|e| e.to_string())?;
+            }
+            Ok(Value::Null)
+        }
+        #[cfg(target_os = "macos")]
+        Some("checkupdate") => desktop::check_update(None),
+        #[cfg(target_os = "macos")]
+        Some("applyupdate") => {
+            let version = msg["version"].as_str().ok_or("Missing update version.")?;
+            desktop::check_update(Some(version))
+        }
+        _ => Err("Unavailable on this platform.".into()),
+    }
+}

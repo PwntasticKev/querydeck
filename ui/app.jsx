@@ -1,0 +1,760 @@
+import { closePlan } from "./closePlan.mjs";
+import { moveTab } from "./tabOrder.mjs";
+import { OpenTabs } from "./TabTools";
+import History from "./History";
+import {
+  visit,
+  step,
+  resume,
+  append,
+  entry,
+  finish,
+  compatible,
+  identity,
+} from "./navigation.mjs";
+import React, {
+  useState,
+  createRef,
+  useRef,
+  useSyncExternalStore,
+} from "react";
+import { createRoot } from "react-dom/client";
+
+import { Updates } from "./Updates";
+import { storedProfiles, windows } from "./engines.mjs";
+import { Editor } from "./Editor";
+import { Sidebar } from "./Sidebar";
+import { Files } from "./Files";
+import { reviewReason } from "./manual.mjs";
+import { Grid } from "./Grid";
+import { Icon, Modal } from "./shared";
+import Connect from "./Connect";
+import { call, save, saved, cancelRequest } from "./ipc";
+import { nextAnchor } from "./tableTools.mjs";
+import { candidate } from "./origin.mjs";
+import { duplicateProfile, editProfile } from "./profiles.mjs";
+import { WorkspaceTabs } from "./WorkspaceTabs";
+import { useWorkspaceKeys, useSidebar } from "./workspace";
+import { useStableHandlers } from "./stable";
+import "./style.css";
+import "./studio.css";
+const example = `select
+  id, name, email, city,
+  status, orders, joined_at
+from customers
+where joined_at >= '2024-01-01'
+order by id
+limit 100;`;
+const sample = { id: "sample", engine: "SQLite", name: "Storefront" };
+let sequence = 0;
+const uid = () => String(++sequence);
+const query = (db, sql = "") => ({
+  id: uid(),
+  editor: createRef(),
+  gridView: createRef(),
+  db,
+  sql,
+  title: "Query " + sequence,
+});
+
+const catalog = async (db) => (await call("catalog", { db })).data.rows;
+async function execute(db, sql, profile, onStart) {
+  const source = candidate(sql, profile.engine, null, profile.tables);
+  const { data, ms } = await call("query", { db, sql, source }, onStart);
+  const verified =
+    data.target &&
+    source === candidate(sql, profile.engine, data, profile.tables);
+  return {
+    grid: data,
+    ms,
+    fields: verified ? data.fields : [],
+    source: verified ? source : null,
+    resultEdited: false,
+  };
+}
+async function sessionScope(p) {
+  if (p.engine === "SQLite") return;
+  try {
+    return (await call("scope", { db: p.id })).data;
+  } catch {
+    return "Scope unavailable";
+  }
+}
+const updateProbe = new EventTarget();
+let release = {};
+function subscribe(listener) {
+  updateProbe.addEventListener("change", listener);
+  return () => updateProbe.removeEventListener("change", listener);
+}
+function publish(value) {
+  release = value;
+  updateProbe.dispatchEvent(new Event("change"));
+}
+function App({ demo, first }) {
+  const updateInfo = useSyncExternalStore(subscribe, () => release);
+  const [profiles, setProfiles] = useState(() => [
+    ...storedProfiles(saved("profiles", [])),
+    demo,
+  ]);
+  const [tabs, setTabs] = useState([first]),
+    [route, navigate] = useState(() => visit(undefined, first.id));
+  const runNumber = useRef(0);
+  const [emptyDb, setEmptyDb] = useState("sample");
+  const active = route.current;
+  const select = (id) => navigate((previous) => visit(previous, id));
+  const [theme, setTheme] = useState(() => {
+    const theme = saved("theme", null);
+    if (theme === "light" || theme === "dark") return theme;
+    return matchMedia("(prefers-color-scheme: dark)").matches
+      ? "dark"
+      : "light";
+  });
+  const { side, toggle, dismiss, overlay } = useSidebar();
+  const [dialog, modal] = useState(null),
+    [history, record] = useState([]);
+  const tab = tabs.find((t) => t.id === active) ?? tabs.at(-1);
+  const profile =
+    profiles.find((p) => p.id === (tab?.db ?? emptyDb)) ??
+    profiles.find((p) => p.id === "sample");
+  function error(message) {
+    modal({ message });
+  }
+  function change(id, patch) {
+    setTabs((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)));
+  }
+  function update(list) {
+    setProfiles(list);
+    save("profiles", storedProfiles(list));
+  }
+  async function refresh(db) {
+    try {
+      const p = profiles.find((p) => p.id === db);
+      if (!p?.tables) return;
+      const scope = await sessionScope(p);
+      const tables = await catalog(db);
+      setProfiles((prev) =>
+        prev.map((p) =>
+          p.id === db && p.tables
+            ? { ...p, tables, scope, revision: (p.revision ?? 0) + 1 }
+            : p,
+        ),
+      );
+    } catch (e) {
+      error(e.message);
+    }
+  }
+  async function load(t, offset = 0, jump = false, browse = t.browse) {
+    const loading = Symbol();
+    change(t.id, { busy: true, error: null, loading });
+    const finish = (patch) =>
+      setTabs((prev) =>
+        prev.map((current) =>
+          current.id === t.id && current.loading === loading
+            ? { ...current, ...patch, loading: null, busy: false }
+            : current,
+        ),
+      );
+    try {
+      const { db, table } = t;
+
+      const after =
+        jump || browse
+          ? undefined
+          : nextAnchor(t, offset, profiles.find((p) => p.id === db)?.engine);
+      const { data, ms } = await call("page", {
+        db,
+        table,
+        offset,
+        after,
+        browse,
+      });
+      if (jump && offset && !data.rows.length) {
+        finish({});
+        return "No rows on that page. Try a smaller page number.";
+      }
+      finish({
+        fields: data.fields,
+        grid: data,
+        offset,
+        after,
+        browse,
+        ms,
+      });
+    } catch (e) {
+      if (jump) {
+        finish({});
+        return e.message;
+      }
+      finish({ error: e.message, grid: null });
+    }
+  }
+  async function exportTable() {
+    const { db, table, browse, grid, id } = tab;
+    if (tab.busy || !grid?.target) return;
+    change(id, { busy: true, exportNotice: "Exporting table…" });
+    try {
+      const { data } = await call("exporttable", {
+        db,
+        table,
+        browse,
+        target: grid.target,
+      });
+      change(id, {
+        busy: false,
+        exportNotice: data
+          ? "Exported " + data.rows.toLocaleString() + " rows to CSV"
+          : null,
+      });
+    } catch (e) {
+      change(id, { busy: false, exportNotice: e.message });
+    }
+  }
+  function open(db, table, kind, sql = "", title, view) {
+    const existing =
+      table && tabs.find((t) => t.db === db && t.table === table);
+    const t =
+      existing ||
+      (table
+        ? { id: uid(), db, table, title: table, kind, gridView: createRef() }
+        : title
+          ? { ...query(db, sql), title, savedSql: sql }
+          : query(db, sql));
+    if (!existing) setTabs((prev) => [...prev, t]);
+    if (view && table) {
+      if (t.busy) return error("Wait for this table to finish loading.");
+      change(t.id, {
+        gridView: {
+          current: {
+            schema: view === "structure",
+            project: view === "project",
+          },
+        },
+        viewKey: uid(),
+      });
+    }
+    select(t.id);
+    if (overlay) dismiss();
+    if (table && !t.busy && (view || t.id !== tab?.id)) load(t, t.offset);
+  }
+  const { recoverRoute } = useStableHandlers({
+    recoverRoute(db, id) {
+      if (tab?.db === db && tab.table) select(id);
+    },
+  });
+  async function run(sql, plan = false) {
+    const { id, db } = tab;
+    change(id, {
+      gridView: createRef(),
+      resultVersion: (tab.resultVersion ?? 0) + 1,
+      plan: plan ? sql : null,
+      busy: true,
+      error: null,
+      grid: null,
+      source: null,
+      fields: [],
+    });
+    const item = entry(++runNumber.current, profile, tab, sql);
+    const started = performance.now();
+    record((prev) => append(prev, item));
+    function complete(status, details) {
+      const ms = performance.now() - started;
+      record((prev) => finish(prev, item.id, { status, ms, ...details }));
+    }
+    try {
+      const result = await execute(db, sql, profile, (requestId) =>
+        change(id, { requestId, cancelling: false }),
+      );
+      const { rows, columns, truncated, affected } = result.grid;
+      complete("Completed", {
+        summary: columns.length
+          ? rows.length +
+            (truncated ? "+" : "") +
+            (rows.length === 1 ? " row" : " rows")
+          : affected + " affected",
+      });
+      change(id, { ...result, busy: false, requestId: null, error: null });
+    } catch (e) {
+      complete(e.cancelled || e.queued ? "Cancelled" : "Failed", {
+        error: e.message,
+      });
+      change(id, { busy: false, error: e.message, requestId: null });
+      if (e.retired) {
+        recoverRoute(db, id);
+        // Keep drafts, discard results that belong to the retired session.
+        setProfiles((list) =>
+          list.map((p) =>
+            p.id === db ? { ...p, retired: true, tables: undefined } : p,
+          ),
+        );
+        setTabs((list) =>
+          list
+            .filter((t) => t.db !== db || !t.table)
+            .map((t) =>
+              t.db === db
+                ? {
+                    ...t,
+                    grid: null,
+                    source: null,
+                    fields: [],
+                    error: e.message,
+                  }
+                : t,
+            ),
+        );
+        return;
+      }
+      if (e.queued) return;
+    }
+    if (!plan && reviewReason(sql)) await refresh(db);
+  }
+  async function cancelQuery() {
+    const { id, db, requestId } = tab;
+    if (!requestId || tab.cancelling) return;
+    change(id, { cancelling: true });
+    try {
+      await cancelRequest(db, requestId);
+    } catch (e) {
+      setTabs((prev) =>
+        prev.map((t) =>
+          t.id === id && t.requestId === requestId
+            ? { ...t, cancelling: false, error: e.message }
+            : t,
+        ),
+      );
+    }
+  }
+  function guardDrafts(p) {
+    if (!p.id) return;
+    const original = profiles.find((x) => x.id === p.id);
+    if (
+      (dialog?.draft && !compatible(dialog.draft, p)) ||
+      (tabs.some((t) => t.db === p.id) &&
+        (!original || identity(original) !== identity(p)))
+    )
+      throw new Error(
+        "Keep the original connection details for these drafts. Use a new connection for a different destination.",
+      );
+  }
+  async function connect(p, url) {
+    guardDrafts(p);
+    const id = p.id || "db-" + Date.now();
+    try {
+      await call("open", { db: id, url, existing: !!p.id, ca: p.ca });
+      const next = {
+        ...p,
+        id,
+        retired: false,
+        scope: await sessionScope({ ...p, id }),
+        tables: await catalog(id),
+      };
+      const replace = (list) =>
+        p.id ? list.map((x) => (x.id === id ? next : x)) : [next, ...list];
+      setProfiles(replace);
+      save("profiles", storedProfiles(replace(profiles)));
+      modal(null);
+      if (dialog?.draft) open(id, null, null, dialog.draft.sql);
+      else {
+        const previous = resume(route, tabs, id);
+        if (previous) switchTo(previous);
+        else open(id);
+      }
+    } catch (e) {
+      await call("close", { db: id });
+      throw e;
+    }
+  }
+  const closeActions = useStableHandlers({
+    apply(plan) {
+      const ids = new Set(plan.closing.map((t) => t.id));
+      const live = new Map(tabs.map((t) => [t.id, t]));
+      if (
+        plan.closing.some((original) => {
+          const t = live.get(original.id);
+          return (
+            !t ||
+            t.busy ||
+            t.sql !== original.sql ||
+            t.pinned !== original.pinned
+          );
+        })
+      )
+        return error("The tabs changed. Review them and try again.");
+      if (ids.has(tab?.id)) {
+        const next =
+          tabs.find((t) => t.id === plan.next?.id) ??
+          tabs.find((t) => !ids.has(t.id));
+        if (next) switchTo(next);
+        else {
+          setEmptyDb(profile.id);
+          navigate(visit());
+        }
+      }
+      setTabs((prev) => prev.filter((t) => !ids.has(t.id)));
+    },
+  });
+  function closeTab(t, mode = "one") {
+    if (mode === "one" && t.busy)
+      return error("Wait for this request to finish before closing its tab.");
+    const plan = closePlan(tabs, t.id, mode, tab?.id);
+    const count = plan.dirty.length;
+    const action = () => closeActions.apply(plan);
+    if (!count) return action();
+    modal({
+      label: count === 1 ? "Discard draft" : "Discard " + count + " drafts",
+      message: (
+        <>
+          Close {plan.closing.length}{" "}
+          {plan.closing.length === 1 ? "tab" : "tabs"} and discard unsaved SQL?
+          <span className="closing-list">
+            {plan.dirty.map((d) => (
+              <span key={d.id}>
+                {d.title} · {profiles.find((p) => p.id === d.db)?.name}
+              </span>
+            ))}
+          </span>
+          Use SQL files to save a copy first.
+        </>
+      ),
+      action,
+    });
+  }
+  function disconnect(p) {
+    if (tabs.some((t) => t.db === p.id && t.busy))
+      return error(
+        "A request is running on this connection. Wait for it to finish before disconnecting.",
+      );
+    modal({
+      message:
+        "Disconnect from " +
+        p.name +
+        "? Open tabs for this connection will close and unsaved SQL will be lost.",
+      label: "Disconnect",
+      action: async () => {
+        try {
+          await call("close", { db: p.id });
+        } catch (e) {
+          return error(e.message);
+        }
+        if (tab?.db === p.id)
+          switchTo(tabs.filter((t) => t.db !== p.id).at(-1));
+        setTabs((prev) => prev.filter((t) => t.db !== p.id));
+        setProfiles((list) =>
+          list.map((x) =>
+            x.id === p.id ? { ...x, retired: false, tables: undefined } : x,
+          ),
+        );
+      },
+    });
+  }
+  function choose(p) {
+    if (overlay) dismiss();
+    if (!p.tables) return modal({ connect: true, initial: p });
+    const previous = resume(route, tabs, p.id);
+    if (previous) switchTo(previous);
+    else open(p.id);
+  }
+  function travel(next) {
+    if (!next) return;
+    const target = tabs.find((t) => t.id === next.current);
+    if (!target) return;
+    navigate(next);
+    if (target.table && !target.busy) load(target, target.offset);
+  }
+  const back = step(route, tabs, -1),
+    forward = step(route, tabs, 1);
+  function switchTo(t) {
+    if (!t || t.id === route.current) return;
+    select(t.id);
+    if (t.table && !t.busy) load(t, t.offset);
+  }
+  const showTabs = () => {
+    if (tabs.length) modal({ list: true });
+  };
+  function findTable() {
+    const focus = () => {
+      const node = document.querySelector('aside [aria-label="Find tables"]');
+      node?.focus();
+      node?.select();
+    };
+    if (side) focus();
+    else {
+      toggle(true);
+      requestAnimationFrame(focus);
+    }
+  }
+  useWorkspaceKeys({
+    findTable,
+    add: () => add(),
+    showTabs,
+    overlay,
+    dismiss,
+    openTab: () => (profile.tables ? open(profile.id) : choose(profile)),
+    closeTab: () => tab && closeTab(tab),
+    activate: (i) => switchTo(tabs[i]),
+    history: () => showHistory(),
+    cancel: () => tab?.requestId && cancelQuery(),
+  });
+  const showHistory = () => {
+    if (overlay) dismiss();
+    modal({ history: true });
+  };
+  const add = () => modal({ connect: true });
+  // Stable identities let the memoized Sidebar skip editor keystrokes.
+  const sidebar = useStableHandlers({
+    choose,
+    lastTitle: (db) => resume(route, tabs, db)?.title,
+    toggleTheme() {
+      const next = theme === "dark" ? "light" : "dark";
+      setTheme(next);
+      save("theme", next);
+    },
+    collapse: dismiss,
+    add,
+    updates: () => modal({ updates: true }),
+    history: showHistory,
+    open,
+    refresh,
+    disconnect,
+    error,
+    reconnect: (initial) => modal({ connect: true, initial }),
+    edit: (initial) => modal({ connect: true, initial, editing: true }),
+    duplicate(p) {
+      try {
+        update(duplicateProfile(profiles, p));
+      } catch (e) {
+        error(e.message);
+      }
+    },
+    remove: (p) =>
+      tabs.some((t) => t.db === p.id)
+        ? error("Close this connection’s draft tabs before removing it.")
+        : modal({
+            message:
+              "Remove the saved connection " +
+              p.name +
+              "? The database will be kept.",
+            label: "Remove",
+            action: () => update(profiles.filter((x) => x.id !== p.id)),
+          }),
+  });
+  return (
+    <div
+      className={
+        "app " + (windows ? "windows " : "") + theme + (side ? " expanded" : "")
+      }
+    >
+      {side && (
+        <>
+          <div className="veil" onClick={dismiss} />
+          <Sidebar
+            profile={profile}
+            available={updateInfo.version}
+            profiles={profiles}
+            theme={theme}
+            activeDb={profile.id}
+            activeTable={tab?.table}
+            {...sidebar}
+          />
+        </>
+      )}
+      <main inert={overlay}>
+        <WorkspaceTabs
+          showTabs={showTabs}
+          change={change}
+          move={(id, before) => setTabs((prev) => moveTab(prev, id, before))}
+          duplicate={(t) => {
+            const copy = { ...query(t.db, t.sql), title: t.title + " copy" };
+            setTabs((prev) => [...prev, copy]);
+            select(copy.id);
+          }}
+          {...{
+            side,
+            toggle,
+            profiles,
+            profile,
+            tabs,
+            tab,
+            open,
+            closeTab,
+            add,
+          }}
+          switchTo={switchTo}
+          lastTitle={sidebar.lastTitle}
+          choose={choose}
+          back={back && (() => travel(back))}
+          forward={forward && (() => travel(forward))}
+        />
+        {tab ? (
+          <React.Fragment key={tab.id}>
+            {!tab.table && (
+              <Editor
+                tab={tab}
+                profile={profile}
+                tables={profile.tables}
+                onRun={run}
+                onReconnect={() => modal({ connect: true, initial: profile })}
+                onCancel={cancelQuery}
+                onFiles={() => modal({ files: true })}
+                onChange={(sql) => change(tab.id, { sql })}
+                onHistory={showHistory}
+                onError={error}
+              />
+            )}
+            <Grid
+              key={
+                tab.id +
+                "-" +
+                (tab.table
+                  ? (tab.viewKey ?? "table")
+                  : (tab.resultVersion ?? 0))
+              }
+              tab={tab}
+              exportTable={exportTable}
+              dismissExport={() => change(tab.id, { exportNotice: null })}
+              openDraft={(sql) => open(tab.db, null, null, sql)}
+              patchResult={(row, column, value) => {
+                const index = tab.grid.columns.indexOf(column);
+                const rows = tab.grid.rows.map((current) =>
+                  current === row
+                    ? row.map((v, i) => (i === index ? value : v))
+                    : current,
+                );
+                change(tab.id, {
+                  grid: { ...tab.grid, rows },
+                  resultEdited: true,
+                });
+              }}
+              engine={profile.engine}
+              connection={profile.name}
+              onSchema={async (edit) => {
+                const updateColumn = (part) =>
+                  edit.kind === "rename" && part?.column === edit.from
+                    ? { ...part, column: edit.name }
+                    : part;
+                const browse = tab.browse && {
+                  ...tab.browse,
+                  filter: updateColumn(tab.browse.filter),
+                  sort: updateColumn(tab.browse.sort),
+                };
+                await refresh(tab.db);
+                await load(tab, tab.offset, false, browse);
+              }}
+              load={(offset, jump, browse) => load(tab, offset, jump, browse)}
+              error={error}
+            />
+          </React.Fragment>
+        ) : (
+          <div className="empty">
+            <button
+              className="primary"
+              onClick={() =>
+                profile.tables ? open(profile.id) : choose(profile)
+              }
+            >
+              New query
+            </button>
+            <button onClick={add}>New connection</button>
+          </div>
+        )}
+      </main>
+      {dialog?.updates && (
+        <Updates
+          updateInfo={updateInfo}
+          installed={() => publish({})}
+          close={() => modal(null)}
+        />
+      )}
+      {dialog?.files && (
+        <Files
+          tab={tab}
+          profile={profile}
+          close={() => modal(null)}
+          opened={({ name, sql }) => open(tab.db, null, null, sql, name)}
+          saved={(title) => change(tab.id, { title, savedSql: tab.sql })}
+        />
+      )}
+      {dialog?.connect && (
+        <Connect
+          initial={dialog.initial}
+          onConnect={connect}
+          onSave={
+            dialog.editing
+              ? (edited) => {
+                  guardDrafts(edited);
+                  update(editProfile(profiles, edited));
+                  modal(null);
+                }
+              : undefined
+          }
+          call={call}
+          onClose={() => modal(null)}
+        />
+      )}
+      {dialog?.list && (
+        <OpenTabs
+          {...{ tabs, tab, profiles, switchTo }}
+          close={() => modal(null)}
+        />
+      )}
+      {dialog?.history && (
+        <History
+          {...{ history, profiles, tabs, record }}
+          close={() => modal(null)}
+          jump={(t) => {
+            modal(null);
+            switchTo(t);
+          }}
+          draft={(item) => {
+            const source = profiles.find((p) => p.id === item.db);
+            if (!compatible(item, source)) return;
+            if (!source.tables)
+              return modal({ connect: true, initial: source, draft: item });
+            modal(null);
+            open(item.db, null, null, item.sql);
+          }}
+        />
+      )}
+      {dialog?.message && (
+        <Modal title={dialog.label || "QueryDeck"} close={() => modal(null)}>
+          <p>{dialog.message}</p>
+          <footer>
+            <button onClick={() => modal(null)}>
+              {dialog.action ? "Cancel" : "Close"}
+            </button>
+            {dialog.action && (
+              <button
+                className="primary"
+                onClick={() => {
+                  modal(null);
+                  dialog.action();
+                }}
+              >
+                {dialog.label}
+              </button>
+            )}
+          </footer>
+        </Modal>
+      )}
+    </div>
+  );
+}
+const root = createRoot(document.getElementById("root"));
+async function start() {
+  await call("sample", { db: "sample" });
+  const tables = await catalog("sample");
+  const result = await execute("sample", example, { ...sample, tables });
+  root.render(
+    <App
+      demo={{ ...sample, tables }}
+      first={{ ...query("sample", example), savedSql: example, ...result }}
+    />,
+  );
+}
+start()
+  .then(() => {
+    if (window.queryDeckLocalUpdates === true && !windows)
+      call("probeupdate")
+        .then(({ data }) => publish({ version: data }))
+        .catch((e) => publish({ error: e.message }));
+  })
+  .catch((e) => root.render(<p>Could not start QueryDeck. {e.message}</p>));

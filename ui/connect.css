@@ -1,0 +1,204 @@
+dialog.connect {
+  width: min(686px, 95vw);
+  padding: 0;
+  max-height: 92dvh;
+}
+.connect form {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(92dvh - 2px);
+}
+.connect header,
+.connect footer {
+  flex: none;
+  margin: 0;
+  padding: 12px 18px;
+}
+.connect header {
+  border-bottom: 1px solid var(--line);
+  font-size: 15px;
+}
+.connect footer {
+  border-top: 1px solid var(--line);
+  padding-block: 14px;
+}
+.connect .connect-body {
+  display: grid;
+  grid-template-columns: 212px minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  overflow: auto;
+}
+.connect .providers {
+  padding: 12px 9px;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+}
+.providers button {
+  width: 100%;
+  padding: 10px;
+  gap: 10px;
+  justify-content: flex-start;
+  font-size: 13px;
+  color: var(--sub);
+  transition:
+    background 120ms,
+    color 120ms;
+}
+.providers button + button {
+  margin-top: 2px;
+}
+.providers button[aria-pressed="true"],
+.providers button[aria-pressed="true"]:hover {
+  color: var(--text);
+  font-weight: 500;
+  background: var(--tint);
+  opacity: 1;
+}
+.connect .connection-details {
+  min-width: 0;
+  padding: 20px 22px 23px;
+}
+.connect .provider-title,
+.connect .mobile-provider,
+.connect .tls-note,
+.connect .tested {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.connect .provider-title {
+  font-size: 16px;
+  font-weight: 500;
+}
+.connect .mobile-provider {
+  display: none;
+}
+.connect label {
+  margin: 14px 0 0;
+  gap: 6px;
+  color: var(--sub);
+  font-size: 12px;
+}
+.connect .file-line {
+  margin-top: 6px;
+  gap: 5px;
+}
+.connect .file-line button {
+  width: 32px;
+  height: 32px;
+}
+.connect .host-row,
+.connect .credentials-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 88px;
+  gap: 12px;
+}
+.connect .credentials-row {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.connect .connect-body input:not([type="checkbox"]),
+.connect .mobile-provider select {
+  min-width: 0;
+  color: var(--text);
+  background: var(--base);
+  font-size: 13px;
+  padding: 8px 10px;
+  transition: border-color 120ms;
+}
+.connect .connect-body input:not([type="checkbox"]):hover,
+.connect .mobile-provider select:hover {
+  border-color: var(--muted);
+}
+.connect input[type="checkbox"] {
+  margin: 0;
+  accent-color: var(--accent);
+}
+.connect .tls-note {
+  color: var(--sub);
+  margin-top: 14px;
+  font-size: 12px;
+  gap: 5px;
+}
+.connect .tls-note svg {
+  color: var(--green);
+}
+.connect .connect-mode {
+  display: flex;
+  gap: 4px;
+  margin-top: 16px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--line);
+}
+.connect-mode button {
+  font-size: 12px;
+  color: var(--sub);
+  padding: 6px 10px;
+}
+.connect-mode button[aria-pressed="true"] {
+  background: var(--hover);
+  color: var(--text);
+  font-weight: 500;
+}
+.connect .error,
+.connect .tested {
+  border-top: 1px solid var(--line);
+  padding: 12px 18px;
+  max-height: 18dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.connect .tested {
+  color: var(--green);
+}
+@media (max-width: 640px) {
+  .connect .connect-body {
+    display: block;
+  }
+  .connect .providers,
+  .connect .provider-title {
+    display: none;
+  }
+  .connect .mobile-provider {
+    display: flex;
+    padding: 15px 16px 0;
+  }
+  .connect .connection-details {
+    padding: 0 16px 17px;
+  }
+  .connect .host-row,
+  .connect .credentials-row {
+    gap: 9px;
+  }
+  .connect footer {
+    gap: 3px;
+    padding: 11px 9px;
+    font-size: 12px;
+  }
+  .connect footer button {
+    padding-inline: 8px;
+  }
+}
+@media (max-width: 350px) {
+  .connect footer button svg {
+    display: none;
+  }
+}
+.connect form {
+  height: min(592px, calc(92dvh - 2px));
+}
+.connect .connect-body {
+  flex: 1;
+  align-content: stretch;
+  scrollbar-gutter: stable;
+}
+.connect .providers {
+  min-height: 100%;
+}
+.connect .connection-details {
+  min-width: 0;
+}

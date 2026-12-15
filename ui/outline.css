@@ -1,0 +1,165 @@
+.editor .tools .run-options {
+  display: flex;
+  position: relative;
+  flex: none;
+  margin-right: 4px;
+}
+.run-options .primary:first-child {
+  margin: 0;
+  border-radius: 5px 0 0 5px;
+}
+.run-options .primary:nth-child(2) {
+  padding-inline: 6px;
+  margin: 0;
+  border-radius: 0 5px 5px 0;
+  border-inline-start: 1px solid
+    color-mix(in srgb, var(--onaccent) 30%, transparent);
+}
+.run-menu {
+  position: fixed;
+  z-index: 6;
+  max-height: calc(100vh - 100px);
+  overflow: auto;
+  background: var(--base);
+  border: 1px solid var(--line);
+  padding: 4px;
+  width: min(275px, 90vw);
+  box-shadow: 0 6px 16px var(--shade);
+  border-radius: 8px;
+}
+.run-menu button {
+  width: 100%;
+  justify-content: flex-start;
+  padding: 9px;
+  gap: 10px;
+}
+.run-menu button:last-child {
+  color: var(--blue);
+}
+.run-menu kbd {
+  margin-left: auto;
+  color: var(--sub);
+}
+.editor .tools .icon[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--blue);
+}
+.editor-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+.editor-body .code {
+  min-width: 0;
+}
+.outline {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  width: clamp(244px, 23vw, 335px);
+  background: var(--bar);
+  border-inline-start: 1px solid var(--line);
+  font-size: 12px;
+}
+.outline header {
+  padding: 3px 7px 3px 13px;
+  border-bottom: 1px solid var(--hair);
+  font-weight: 500;
+  gap: 4px;
+  min-height: 36px;
+}
+.outline input {
+  flex: 1;
+  padding-left: 4px;
+}
+.outline small {
+  color: var(--muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  margin-left: 5px;
+}
+.outline-list {
+  overflow: auto;
+  padding: 4px 6px;
+}
+.outline-list:not(:empty) + p {
+  display: none;
+}
+.outline p {
+  overflow: auto;
+  margin: 0;
+  color: var(--sub);
+}
+.statement-name {
+  display: flex;
+}
+.statement-name button:first-child {
+  padding: 4px;
+  color: var(--muted);
+}
+.statement-name button:last-child {
+  flex: 1;
+  font-weight: 500;
+}
+.statement-name svg {
+  color: var(--blue);
+}
+.outline-list button {
+  justify-content: flex-start;
+  gap: 7px;
+  height: 27px;
+  padding: 0 8px 0 4px;
+}
+.outline-list small {
+  margin-left: auto;
+}
+.outline-list .clause {
+  width: 100%;
+  padding-left: 28px;
+}
+.clause span:first-child {
+  flex: none;
+  color: var(--keyword);
+}
+.clause span:nth-child(2) {
+  color: var(--sub);
+}
+.outline-list button[aria-current="true"] {
+  background: var(--tint);
+  color: var(--blue);
+}
+.outline-list button[aria-current="true"] span {
+  color: inherit;
+}
+.plan td:not(:first-child) {
+  max-width: unset;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 12px/1.6 var(--mono);
+  padding-block: 5px;
+}
+@media (max-width: 740px) {
+  .outline {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: min(100%, 315px);
+    z-index: 2;
+    box-shadow: 0 6px 18px var(--shade);
+  }
+  .editor .tools .run-options {
+    margin-right: 0;
+  }
+}
+@media (max-width: 540px) {
+  .editor .tools .target {
+    max-width: 19%;
+  }
+  .editor .tools .primary kbd {
+    display: none;
+  }
+  .editor .tools .run-menu kbd {
+    display: block;
+  }
+}

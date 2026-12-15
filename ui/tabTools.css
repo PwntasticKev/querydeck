@@ -1,0 +1,158 @@
+.strip button[aria-pressed] {
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: pan-x;
+}
+.strip[data-reordering] > div {
+  transform: translateX(var(--tab-shift, 0px));
+  transition: transform 130ms ease-out;
+  cursor: grabbing;
+}
+.strip[data-reordering] > div button {
+  cursor: grabbing;
+}
+.strip[data-reordering] > div[data-lifted] {
+  background: var(--tint);
+  border-color: var(--line);
+  transition: none;
+}
+.app
+  .strip[data-reordering]
+  > div[data-lifted]
+  > button:is(.icon, [aria-pressed]) {
+  opacity: 0;
+}
+.tab-bubble {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 5px 12px;
+  border-radius: 12px;
+  background: var(--base);
+  border: 1px solid var(--blue);
+  box-shadow: 0 4px 14px var(--shade);
+  pointer-events: none;
+  color: var(--text);
+  font-weight: 500;
+  will-change: transform;
+}
+.tab-bubble svg {
+  color: var(--blue);
+}
+.tab-bubble .tab-text {
+  min-width: 0;
+  white-space: nowrap;
+}
+.tab-bubble[data-outside] {
+  opacity: 0.6;
+}
+.tab-text > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+dialog.tab-actions {
+  margin: 0;
+  padding: 5px;
+  width: 224px;
+  border-radius: 9px;
+  box-shadow: 0 6px 22px var(--shade);
+}
+.tab-actions::backdrop {
+  background: transparent;
+}
+.tab-actions button,
+.open-list button {
+  width: 100%;
+  justify-content: flex-start;
+  padding: 9px;
+  gap: 10px;
+}
+.tab-actions svg,
+.open-list svg {
+  width: 15px;
+  height: 15px;
+  color: var(--sub);
+}
+.tab-actions button:last-child {
+  margin-top: 4px;
+}
+.tab-search {
+  position: relative;
+}
+.tab-search svg {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  color: var(--muted);
+}
+dialog .tab-search input:not([type="checkbox"]) {
+  padding-left: 34px;
+}
+.open-list {
+  max-height: 50vh;
+  overflow: auto;
+  margin-top: 10px;
+}
+.open-list button[aria-selected="true"] {
+  background: var(--tint);
+  color: var(--blue);
+}
+.open-list span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.open-list span + span {
+  margin-left: auto;
+  color: var(--sub);
+  font-size: 12px;
+  max-width: 42%;
+}
+@media (max-width: 560px) {
+  .app .tabs > .strip {
+    grid-column: 1/4;
+  }
+  .tabs > .tab-list-button {
+    grid-column: 4;
+    grid-row: 2;
+  }
+}
+
+.tab-actions hr {
+  border: none;
+  border-top: 1px solid var(--line);
+  margin: 4px;
+}
+.tab-actions small {
+  display: block;
+  padding: 6px 9px;
+  color: var(--sub);
+}
+.closing-list {
+  display: grid;
+  gap: 4px;
+  max-height: 32dvh;
+  overflow: auto;
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+
+.tab-actions small,
+.search-scope {
+  overflow-wrap: anywhere;
+}
+.search-scope {
+  margin: 0 15px 8px;
+  font-size: 12px;
+  color: var(--sub);
+}

@@ -1,0 +1,23 @@
+/* Saved profile actions in the sidebar and the edit note in the
+   connection dialog. Semantic tokens only. */
+.source .profile-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 1px;
+}
+.connect .edit-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  border-top: 1px solid var(--line);
+  padding: 12px 18px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--sub);
+}
+.connect .edit-note svg {
+  margin-top: 1px;
+  color: var(--muted);
+}
