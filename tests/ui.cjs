@@ -565,6 +565,31 @@ async function main() {
     await editor.fill("SELECT id FROM customers");
     await btn("Format SQL").click();
     assert.match(await editor.innerText(), /select\s+id\s+from\s+customers/);
+    await page.evaluate(() => {
+      const describe = (el) =>
+        el
+          ? el.tagName +
+            "." +
+            String(el.className).slice(0, 40) +
+            "[" +
+            (el.getAttribute?.("aria-label") || "") +
+            "]"
+          : "null";
+      window.focusLog = [];
+      for (const type of ["focusin", "focusout"])
+        document.addEventListener(
+          type,
+          (e) =>
+            window.focusLog.push([
+              Math.round(performance.now()),
+              type,
+              describe(e.target),
+              describe(e.relatedTarget),
+            ]),
+          true,
+        );
+      window.focusLog.push([Math.round(performance.now()), "start"]);
+    });
     await editor.fill("select customers");
     await page.keyboard.press("End");
     await page.keyboard.type(".");
@@ -586,6 +611,24 @@ async function main() {
           "of",
           operations.length,
         );
+        console.error(
+          "Focus log:",
+          await page.evaluate(() => [
+            ...window.focusLog,
+            [Math.round(performance.now()), "now"],
+            document.hasFocus(),
+            document.activeElement?.className,
+          ]),
+        );
+        await page.keyboard.press("Backspace");
+        await page.keyboard.type(".");
+        await page.waitForTimeout(1500);
+        console.error(
+          "After retyping the dot:",
+          (await tooltip.allInnerTexts()).length,
+          operations.slice(-2),
+        );
+        await page.keyboard.press("Escape");
         await page.keyboard.press("Control+Space");
         await page.waitForTimeout(1500);
         console.error(
