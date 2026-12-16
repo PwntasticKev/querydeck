@@ -11,8 +11,6 @@
   --accent: #4155c7;
   --blue: #394eb9;
   --tint: #e3e8fc;
-  --brand: #4157d6;
-  --brandAlt: #079d91;
   --sqlite: #176896;
   --sqlitePaper: #98dcf3;
   --pg: #316faa;
@@ -38,8 +36,6 @@
   --accent: #485aca;
   --blue: #a1b6ff;
   --tint: #292f48;
-  --brand: #92a4ff;
-  --brandAlt: #50cabb;
   --sqlite: #6fc4ed;
   --sqlitePaper: #264f73;
   --pg: #7db2ec;
@@ -447,8 +443,12 @@ main:first-child .tabs {
   --mono: Consolas, monospace;
 }
 aside > header .querydeck {
-  width: 27px;
+  width: 32px;
+  height: auto;
   flex: none;
+}
+.windows aside > header .querydeck {
+  width: 44px;
 }
 aside > header .icon {
   flex: none;

@@ -10,12 +10,6 @@ async function render(page, size, raw = false) {
     async ({ pixels, raw }) => {
       window.drawDeck(pixels);
       const svg = document.querySelector("svg");
-      for (const node of svg.querySelectorAll("[fill],[stroke]")) {
-        for (const key of ["fill", "stroke"]) {
-          if (node.hasAttribute(key))
-            node.setAttribute(key, getComputedStyle(node)[key]);
-        }
-      }
       const img = new Image();
       img.src =
         "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.outerHTML);
@@ -39,7 +33,7 @@ async function main() {
   try {
     const page = await browser.newPage();
     await page.setContent('<div id="root" class="app"></div>');
-    await page.addStyleTag({ path: "ui/studio.css" });
+
     const script = buildSync({
       write: false,
       bundle: true,
@@ -50,9 +44,9 @@ async function main() {
     import React from "react";
     import {flushSync} from "react-dom";
     import {createRoot} from "react-dom/client";
-    import {Mark} from "./ui/Brand.jsx";
+    import {DesktopIcon} from "./ui/Brand.jsx";
     const root=createRoot(document.getElementById("root"));
-    window.drawDeck=size=>flushSync(()=>root.render(<Mark key={size} size={size}/>));
+    window.drawDeck=size=>flushSync(()=>root.render(<DesktopIcon key={size} size={size}/>));
   `,
       },
     });
