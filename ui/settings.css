@@ -11,14 +11,14 @@
   --sub: #bcc5d0;
   --muted: #9aa6b4;
 }
-aside footer {
+aside > footer {
   gap: 2px;
   padding-inline: 8px;
 }
-aside footer button {
+aside > footer button {
   padding-inline: 5px;
 }
-aside footer .profile-button {
+aside > footer .profile-button {
   padding: 3px;
 }
 .avatar {

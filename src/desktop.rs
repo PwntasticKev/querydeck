@@ -53,6 +53,7 @@ pub fn configure(builder: WebViewBuilder<'_>) -> WebViewBuilder<'_> {
     use wry::WebViewBuilderExtWindows;
     let builder = builder
         .with_https_scheme(true)
+        .with_default_context_menus(false)
         .with_browser_accelerator_keys(false);
     // Release builds look for newer GitHub releases. Development builds do not.
     if cfg!(debug_assertions) {

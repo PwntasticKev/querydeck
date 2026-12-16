@@ -45,6 +45,10 @@ import "./studio.css";
 import { Preferences, usePreferences } from "./Preferences";
 import Settings from "./Settings";
 import "./settings.css";
+
+// QueryDeck supplies its own menus. Keep the event available to those handlers.
+window.addEventListener("contextmenu", (event) => event.preventDefault(), true);
+
 const example = `select
   id, name, email, city,
   status, orders, joined_at
@@ -251,7 +255,8 @@ function App({ demo, first }) {
       change(t.id, {
         gridView: {
           current: {
-            schema: view === "structure",
+            schema: view === "structure" || view === "edit",
+            edit: view === "edit",
             project: view === "project",
           },
         },

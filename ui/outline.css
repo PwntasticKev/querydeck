@@ -126,11 +126,15 @@
 .clause span:nth-child(2) {
   color: var(--sub);
 }
-.outline-list button[aria-current="true"] {
-  background: var(--tint);
-  color: var(--blue);
+.code .cm-outline-section {
+  background: color-mix(in srgb, var(--blue) 18%, transparent);
+  border-radius: 3px;
 }
-.outline-list button[aria-current="true"] span {
+.outline-list button[aria-current="true"]:not(:disabled) {
+  background: var(--accent);
+  color: var(--onaccent);
+}
+.outline-list button[aria-current="true"] :is(span, small, svg) {
   color: inherit;
 }
 .plan td:not(:first-child) {

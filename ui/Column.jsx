@@ -108,3 +108,35 @@ export function Column({ tab, connection, from, close, refresh }) {
     </Modal>
   );
 }
+
+export function EditTable({ target, fields, choose }) {
+  const [index, select] = useState("");
+  return (
+    <Modal title="Edit table" close={() => choose(null)}>
+      <div className="review">
+        <div className="destination">{target}</div>
+        <label>
+          Column to rename
+          <select value={index} onChange={(e) => select(e.target.value)}>
+            <option value="">Choose a column…</option>
+            {fields.map(([name, type], i) => (
+              <option value={i} key={name}>
+                {name} · {type}
+              </option>
+            ))}
+          </select>
+        </label>
+        <footer>
+          <button onClick={() => choose({})}>Add column</button>
+          <button
+            disabled={index === ""}
+            className="primary"
+            onClick={() => choose({ from: fields[index][0] })}
+          >
+            Rename column
+          </button>
+        </footer>
+      </div>
+    </Modal>
+  );
+}

@@ -29,7 +29,7 @@ async function main() {
             ms: 2,
             data:
               op === "catalog"
-                ? { rows: [] }
+                ? { rows: [["orders", "table"]] }
                 : { columns: ["id"], rows: [[1]], fields: [] },
           });
         },
@@ -48,6 +48,24 @@ async function main() {
     await page.getByLabel("Interface zoom").selectOption("140%");
     const bounds = await page.locator("dialog").boundingBox();
     assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 790);
+    await press("Escape");
+    await page.locator('aside [title="orders"]').click({ button: "right" });
+    const menu = await page.locator(".relation-menu").boundingBox();
+    assert.ok(menu.y >= 0 && menu.y + menu.height <= 790, JSON.stringify(menu));
+    await press("Escape");
+    const divider = page.locator(".query-divider");
+    const start = await divider.boundingBox();
+    await page.mouse.move(start.x + 40, start.y + start.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(start.x + 40, start.y + start.height / 2 + 60);
+    await page.mouse.up();
+    const moved = await divider.boundingBox();
+    assert.ok(
+      Math.abs(moved.y - start.y - 60) < 2,
+      "Drag follows the pointer at 140%",
+    );
+    await divider.dblclick();
+    await button("Settings").click();
     await page.getByLabel("Interface zoom").selectOption("100%");
     await page.locator("dialog").getByText("Your profile").click();
     await page.getByLabel("Display name").fill("Kay Smith");

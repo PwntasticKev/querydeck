@@ -58,6 +58,13 @@ enum Action {
     Columns {
         table: String,
     },
+    TableScript {
+        table: String,
+    },
+    RelationTarget {
+        table: String,
+        view: bool,
+    },
     Details {
         table: String,
     },
@@ -206,6 +213,17 @@ fn handle(slot: &mut Option<Database>, action: Action, cancel: &Canceller, id: u
         Action::UseSchema { name } => json!({"scope": db.use_schema(&name)?}),
         Action::EndTransaction { commit } => json!({"state": db.end_transaction(commit)?}),
         Action::Columns { table } => db.columns(&table)?.into_json(),
+        Action::RelationTarget { table, view } => {
+            let (target, fields) = db.page_source(&table)?;
+            if !view {
+                db.verify_mysql_base(&target)?;
+            }
+            if fields.rows.is_empty() || fields.truncated {
+                return Err("Refresh the table list and try again.".into());
+            }
+            json!({"target":target,"fields":fields.rows})
+        }
+        Action::TableScript { table } => json!({"sql": db.table_script(&table)?}),
         Action::Details { table } => json!(db.details(&table)?),
         Action::Page {
             table,

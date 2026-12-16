@@ -11,10 +11,15 @@ import React, {
 } from "react";
 import {
   ChevronRight,
+  Pin,
   PanelLeft,
   Plus,
   Search,
   Table2,
+  TableProperties,
+  PanelsTopLeft,
+  SquareTerminal,
+  Database,
   Eye,
   Moon,
   Sun,
@@ -34,7 +39,8 @@ import { Icon, titleBarPress } from "./shared";
 import { Mark, EngineLogo } from "./Brand";
 import { RelationMenu } from "./RelationMenu";
 import { address, locationFor } from "./navigation.mjs";
-import { call } from "./ipc";
+import { call, save, saved } from "./ipc";
+import { SideDivider } from "./SideDivider";
 import { filterRelations, relationKinds } from "./schema.mjs";
 import { canEdit } from "./profiles.mjs";
 import { canSwitch, schemaWord } from "./schemaSwitch.mjs";
@@ -53,6 +59,7 @@ const Relation = memo(function Relation({
   revision,
   db,
   active,
+  pinned,
   context,
   open,
   error,
@@ -88,6 +95,7 @@ const Relation = memo(function Relation({
         <button onClick={() => open(db, name, kind)} title={name}>
           {kind === "table" ? tableIcon : viewIcon}
           <span>{name}</span>
+          {pinned && <Pin size={13} aria-label="Pinned" />}
         </button>
       </div>
       {fields?.map(([field, type, pk]) => (
@@ -169,6 +177,7 @@ function Source({
 }
 const Tree = memo(function Tree({
   profile: p,
+  pins,
   activeTable,
   context,
   open,
@@ -194,7 +203,12 @@ const Tree = memo(function Tree({
       )}
       {items &&
         relationKinds.map((kind) => {
-          const rows = items[kind];
+          const rows = pins.size
+            ? [
+                ...items[kind].filter((row) => pins.has(row.name)),
+                ...items[kind].filter((row) => !pins.has(row.name)),
+              ]
+            : items[kind];
           if (!rows.length) return null;
           const show = filter || !hidden[kind];
           return (
@@ -207,6 +221,11 @@ const Tree = memo(function Tree({
                 }
               >
                 <ChevronRight size={13} className={show ? "down" : ""} />
+                {kind === "table" ? (
+                  <TableProperties size={16} />
+                ) : (
+                  <PanelsTopLeft size={16} />
+                )}
                 {kind === "table" ? "Tables" : "Views"}
                 <small>{rows.length}</small>
               </button>
@@ -218,6 +237,7 @@ const Tree = memo(function Tree({
                     name={name}
                     db={p.id}
                     kind={kind}
+                    pinned={pins.has(name)}
                     active={activeTable === name}
                     context={context}
                     open={open}
@@ -230,7 +250,7 @@ const Tree = memo(function Tree({
       {empty && <p>{filter ? "No matches" : "No tables or views"}</p>}
       {found && (
         <button className="newsql" onClick={() => open(p.id)}>
-          <Plus size={15} />
+          <SquareTerminal size={16} />
           New query
         </button>
       )}
@@ -254,6 +274,19 @@ export const Sidebar = memo(function Sidebar({
   activeTable,
   ...rest
 }) {
+  const pinKey = JSON.stringify(["pins", profile.id, profile.scope]);
+  const [cache, updatePins] = useState({});
+  const pins = React.useMemo(() => {
+    const list = cache[pinKey] ?? saved(pinKey, []);
+    return new Set(Array.isArray(list) ? list : []);
+  }, [cache, pinKey]);
+  function togglePin() {
+    const next = pins.has(menu.name)
+      ? [...pins].filter((name) => name !== menu.name)
+      : [...pins, menu.name];
+    updatePins({ ...cache, [pinKey]: next });
+    save(pinKey, next);
+  }
   const hint = useHints();
   const [filter, set] = useState("");
   const [menu, context] = useState(null);
@@ -271,7 +304,8 @@ export const Sidebar = memo(function Sidebar({
     // Resolve the actual input even before a deferred render commits.
     const result = filterRelations(profile.tables, filter);
     if (!result?.count) return;
-    const first = result.table[0] ?? result.view[0];
+    const rows = result.table.length ? result.table : result.view;
+    const first = rows.find((row) => pins.has(row.name)) ?? rows[0];
     if (e.key === "Enter") rest.open(profile.id, first.name, first.kind);
     else if (filter === deferred)
       nav.current.querySelector(".relation button[title]")?.focus();
@@ -306,6 +340,7 @@ export const Sidebar = memo(function Sidebar({
         <Icon glyph={PanelLeft} label="Hide sidebar" onClick={collapse} />
       </header>
       <div className="sidebarTitle">
+        <Database size={16} />
         Connections
         <div className="spacer" />
         {(profiles.length > 1 || search !== null) && (
@@ -394,6 +429,7 @@ export const Sidebar = memo(function Sidebar({
       >
         <Tree
           key={profile.id}
+          pins={pins}
           profile={profile}
           context={context}
           open={rest.open}
@@ -406,9 +442,11 @@ export const Sidebar = memo(function Sidebar({
       {menu && (
         <RelationMenu
           target={menu}
+          engine={profile.engine}
+          pinned={pins.has(menu.name)}
+          pin={togglePin}
           close={() => context(null)}
           open={rest.open}
-          error={rest.error}
         />
       )}
       {available && (
@@ -442,6 +480,7 @@ export const Sidebar = memo(function Sidebar({
           onClick={toggleTheme}
         />
       </footer>
+      <SideDivider side="sidebar" close={collapse} />
     </aside>
   );
 });
