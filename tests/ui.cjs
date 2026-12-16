@@ -21,10 +21,6 @@ async function main() {
     page.setDefaultTimeout(5000);
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
-    const warnings = [];
-    page.on("console", (m) => {
-      if (["warning", "error"].includes(m.type())) warnings.push(m.text());
-    });
     const windowActions = [];
     const unexpected = [];
     const file = path.join(tmp, "test.sqlite");
@@ -117,7 +113,7 @@ async function main() {
         return route.abort();
       }
       return route.fulfill({
-        path: file === "/" ? "ui/index.html" : (process.env.DIST || "dist") + file,
+        path: file === "/" ? "ui/index.html" : "dist" + file,
       });
     });
     await page.goto("https://strata.test/");
@@ -565,79 +561,15 @@ async function main() {
     await editor.fill("SELECT id FROM customers");
     await btn("Format SQL").click();
     assert.match(await editor.innerText(), /select\s+id\s+from\s+customers/);
-    await page.evaluate(() => {
-      const describe = (el) =>
-        el
-          ? el.tagName +
-            "." +
-            String(el.className).slice(0, 40) +
-            "[" +
-            (el.getAttribute?.("aria-label") || "") +
-            "]"
-          : "null";
-      window.focusLog = [];
-      for (const type of ["focusin", "focusout"])
-        document.addEventListener(
-          type,
-          (e) =>
-            window.focusLog.push([
-              Math.round(performance.now()),
-              type,
-              describe(e.target),
-              describe(e.relatedTarget),
-            ]),
-          true,
-        );
-      window.focusLog.push([Math.round(performance.now()), "start"]);
-    });
-    await editor.fill("select customers");
-    await page.keyboard.press("End");
-    await page.keyboard.type(".");
+    // Type it like a user: fill() swaps the editor's DOM in one step, and a
+    // key pressed right after can merge into that edit, which never opens
+    // completion.
+    await editor.fill("");
+    await page.keyboard.type("select customers.");
     await page
       .locator(".cm-tooltip-autocomplete")
       .getByText("memo", { exact: true })
-      .waitFor()
-      .catch(async (error) => {
-        await snap("completion-failure");
-        const tooltip = page.locator(".cm-tooltip-autocomplete");
-        console.error("Completion tooltip:", await tooltip.allInnerTexts());
-        console.error("Console warnings:", warnings);
-        console.error("Last operations:", operations.slice(-12));
-        console.error(
-          "Catalog and column operations:",
-          operations
-            .map((o, i) => [i, ...o])
-            .filter(([, op]) => ["catalog", "columns", "open"].includes(op)),
-          "of",
-          operations.length,
-        );
-        console.error(
-          "Focus log:",
-          await page.evaluate(() => [
-            ...window.focusLog,
-            [Math.round(performance.now()), "now"],
-            document.hasFocus(),
-            document.activeElement?.className,
-          ]),
-        );
-        await page.keyboard.press("Backspace");
-        await page.keyboard.type(".");
-        await page.waitForTimeout(1500);
-        console.error(
-          "After retyping the dot:",
-          (await tooltip.allInnerTexts()).length,
-          operations.slice(-2),
-        );
-        await page.keyboard.press("Escape");
-        await page.keyboard.press("Control+Space");
-        await page.waitForTimeout(1500);
-        console.error(
-          "After explicit completion:",
-          await tooltip.allInnerTexts(),
-          operations.slice(-3),
-        );
-        throw error;
-      });
+      .waitFor();
     await snap("completion");
     await page.keyboard.press("Escape");
     await editor.fill(
