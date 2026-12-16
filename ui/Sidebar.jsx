@@ -25,6 +25,7 @@ import {
   Trash2,
   Pencil,
   Copy,
+  ChevronsUpDown,
 } from "lucide-react";
 import { Icon, titleBarPress } from "./shared";
 import { Mark, EngineLogo } from "./Brand";
@@ -33,6 +34,7 @@ import { address, locationFor } from "./navigation.mjs";
 import { call } from "./ipc";
 import { filterRelations, relationKinds } from "./schema.mjs";
 import { canEdit } from "./profiles.mjs";
+import { canSwitch, schemaWord } from "./schemaSwitch.mjs";
 import "./profiles.css";
 // Reuse the static glyphs when the same relations survive a catalog refresh.
 const tableIcon = <Table2 size={15} />;
@@ -169,6 +171,7 @@ const Tree = memo(function Tree({
   open,
   error,
   filter,
+  switchSchema,
 }) {
   const [hidden, hide] = useState({});
   const found = filterRelations(p.tables, filter);
@@ -176,6 +179,16 @@ const Tree = memo(function Tree({
   const empty = found && found.count === 0;
   return (
     <div className="tree">
+      {canSwitch(p) && (
+        <button
+          className="switch-schema"
+          title={"Choose the " + schemaWord(p.engine) + " for this session"}
+          onClick={() => switchSchema(p)}
+        >
+          <ChevronsUpDown size={13} />
+          Switch {schemaWord(p.engine)}
+        </button>
+      )}
       {items &&
         relationKinds.map((kind) => {
           const rows = items[kind];
@@ -380,6 +393,7 @@ export const Sidebar = memo(function Sidebar({
           context={context}
           open={rest.open}
           error={rest.error}
+          switchSchema={rest.switchSchema}
           activeTable={activeTable}
           filter={deferred}
         />

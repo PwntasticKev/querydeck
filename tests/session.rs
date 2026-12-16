@@ -44,3 +44,12 @@ fn ending_without_a_transaction_reports_the_error() -> TestResult {
     assert_eq!(db.transaction()?, Transaction::None);
     Ok(())
 }
+
+#[test]
+fn sqlite_has_no_schema_switcher() -> TestResult {
+    let mut db = notes()?;
+    assert!(db.schemas().is_err());
+    assert!(db.use_schema("temp").is_err());
+    assert_eq!(count(&mut db)?, "0");
+    Ok(())
+}

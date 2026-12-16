@@ -117,7 +117,29 @@ exports.check = async ({
     operations.slice(before).filter(([op]) => op === "query"),
     [],
   );
+  // The schema switcher changes the whole session from the sidebar.
+  await btn("Switch database").click();
+  await dialog.getByRole("listitem").filter({ hasText: "strata_test" }).click();
+  await active.getByText("strata_test").waitFor();
+  await page.locator('aside [title="events"]').waitFor();
+  await choose("Warehouse");
+  await runSql("create schema reports; create table reports.daily (id int)");
+  await btn("Run SQL").click();
+  await btn("Switch schema").click();
+  await dialog.getByText(/goes first in search_path/).waitFor();
+  await snap("schema-picker");
+  await dialog.getByRole("listitem").filter({ hasText: "reports" }).click();
+  await active.getByText(/search_path = reports, public/).waitFor();
+  await page.locator('aside [title="daily"]').waitFor();
+  await snap("schema-switched");
+  await btn("Switch schema").click();
+  assert.equal(
+    await dialog.locator('[aria-current="true"]').innerText(),
+    "reports",
+  );
+  await dialog.getByRole("listitem").filter({ hasText: "public" }).click();
+  await page.locator('aside [title="events"]').waitFor();
   console.log(
-    "Concurrent server history, MySQL USE and PostgreSQL search_path passed",
+    "Concurrent server history, MySQL USE, PostgreSQL search_path and schema switching passed",
   );
 };

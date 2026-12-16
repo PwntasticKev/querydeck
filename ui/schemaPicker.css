@@ -1,0 +1,39 @@
+.schema-picker small {
+  color: var(--sub);
+}
+.schema-list {
+  display: grid;
+  gap: 2px;
+  max-height: 46vh;
+  overflow: auto;
+  margin-top: 6px;
+}
+.schema-list button {
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 9px 10px;
+  width: 100%;
+  text-align: left;
+}
+.schema-list button span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.schema-list button[aria-current="true"] {
+  background: var(--tint);
+  color: var(--blue);
+}
+.schema-list button small {
+  margin: 0;
+}
+.switch-schema {
+  width: calc(100% - 19px);
+  margin-left: 19px;
+  justify-content: flex-start;
+  gap: 7px;
+  padding: 6px 0;
+  color: var(--sub);
+  font-size: 12px;
+}

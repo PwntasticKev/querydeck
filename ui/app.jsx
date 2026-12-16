@@ -38,6 +38,7 @@ import { useWorkspaceKeys, useSidebar } from "./workspace";
 import { useStableHandlers } from "./stable";
 import { useTransactions } from "./Transaction";
 import { disconnectNote } from "./transaction.mjs";
+import { SchemaPicker } from "./SchemaPicker";
 import "./style.css";
 import "./studio.css";
 const example = `select
@@ -533,6 +534,7 @@ function App({ demo, first }) {
     disconnect,
     error,
     reconnect: (initial) => modal({ connect: true, initial }),
+    switchSchema: (p) => modal({ schemas: p.id }),
     edit: (initial) => modal({ connect: true, initial, editing: true }),
     duplicate(p) {
       try {
@@ -705,6 +707,19 @@ function App({ demo, first }) {
           }
           call={call}
           onClose={() => modal(null)}
+        />
+      )}
+      {dialog?.schemas && (
+        <SchemaPicker
+          profile={profiles.find((p) => p.id === dialog.schemas)}
+          tabs={tabs}
+          close={() => modal(null)}
+          switched={async (db) => {
+            // Table tabs named relations in the previous schema.
+            if (tab?.db === db && tab.table) open(db);
+            setTabs((prev) => prev.filter((t) => t.db !== db || !t.table));
+            await refresh(db);
+          }}
         />
       )}
       {dialog?.list && (

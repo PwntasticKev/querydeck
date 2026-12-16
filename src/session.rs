@@ -74,6 +74,89 @@ impl Database {
     }
 }
 
+/// The schemas (PostgreSQL) or databases (MySQL) a session can switch to.
+#[derive(Serialize)]
+pub struct Schemas {
+    current: Option<String>,
+    names: Vec<String>,
+}
+
+const PG_SCHEMAS: &str = "SELECT nspname FROM pg_namespace WHERE nspname !~ '^pg_' AND nspname <> 'information_schema' AND has_schema_privilege(oid, 'USAGE') ORDER BY nspname";
+const MYSQL_SCHEMAS: &str = "SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT IN ('information_schema', 'mysql', 'performance_schema', 'sys') ORDER BY schema_name";
+const SQLITE_ONE: &str = "SQLite connections browse one database file.";
+
+impl Database {
+    pub fn schemas(&mut self) -> Result<Schemas> {
+        let (list, current) = match self {
+            Self::Local(_) => return Err(SQLITE_ONE.into()),
+            Self::Remote(_, true) => (MYSQL_SCHEMAS, "SELECT database()"),
+            Self::Remote(_, false) => (PG_SCHEMAS, "SELECT current_schema()"),
+        };
+        let names = self
+            .query(list)?
+            .rows
+            .into_iter()
+            .filter_map(|row| row.into_iter().next().flatten())
+            .collect();
+        let current = first(&self.query(current)?.rows).map(str::to_owned);
+        Ok(Schemas { current, names })
+    }
+
+    /// Makes `name` the session's current schema or database for every tab
+    /// on the connection, and returns the new session scope.
+    pub fn use_schema(&mut self, name: &str) -> Result<String> {
+        if name.is_empty() || name.contains('\0') {
+            return Err("Choose a schema.".into());
+        }
+        match self {
+            Self::Local(_) => return Err(SQLITE_ONE.into()),
+            Self::Remote(_, true) => {
+                self.query(&format!("USE {}", crate::quote(name, '`')))?;
+            }
+            Self::Remote(_, false) => self.pg_search_path(name)?,
+        }
+        self.scope()
+    }
+
+    // Puts the schema first and keeps the rest of the existing path, so
+    // functions and types found through it, such as extensions in public,
+    // still resolve.
+    fn pg_search_path(&mut self, name: &str) -> Result<()> {
+        let literal = |text: &str| format!("E{}", crate::quote(&text.replace('\\', "\\\\"), '\''));
+        let rest = self.query(&format!(
+            "SELECT quote_ident(s) FROM unnest(current_schemas(false)) WITH ORDINALITY AS u(s, n) WHERE s <> {} ORDER BY n",
+            literal(name)
+        ))?;
+        let previous = self.query("SELECT current_setting('search_path')")?;
+        let quoted = self.query(&format!("SELECT quote_ident({})", literal(name)))?;
+        let quoted = first(&quoted.rows).ok_or("Choose a schema.")?.to_owned();
+        let path = std::iter::once(quoted)
+            .chain(
+                rest.rows
+                    .into_iter()
+                    .filter_map(|row| row.into_iter().next().flatten()),
+            )
+            .collect::<Vec<_>>()
+            .join(", ");
+        self.query(&format!(
+            "SELECT set_config('search_path', {}, false)",
+            literal(&path)
+        ))?;
+        if first(&self.query("SELECT current_schema()")?.rows) == Some(name) {
+            return Ok(());
+        }
+        if let Some(old) = first(&previous.rows).map(str::to_owned) {
+            self.query(&format!(
+                "SELECT set_config('search_path', {}, false)",
+                literal(&old)
+            ))?;
+        }
+        Err(format!(
+            "Schema {name} does not exist or you cannot use it."
+        ))
+    }
+}
+
 fn first(rows: &[Vec<Option<String>>]) -> Option<&str> {
     rows.first()?.first()?.as_deref()
 }

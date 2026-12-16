@@ -115,6 +115,7 @@ fn browse_and_edit_remote_tables() {
         exercise_actions(engine, &mut request);
         exercise_transaction(engine, &mut request);
         exercise_details(engine, &mut request);
+        exercise_schemas(engine, &mut request);
         if engine == "postgres" {
             exercise_stream(&mut request);
         }
@@ -274,6 +275,74 @@ fn exercise_details(engine: &str, request: &mut impl FnMut(Value) -> Value) {
     ] {
         send(json!({"op":"query","sql":sql}));
     }
+}
+
+fn exercise_schemas(engine: &str, request: &mut impl FnMut(Value) -> Value) {
+    let mut send = |action: Value| {
+        let result = request(action);
+        assert!(result["error"].is_null(), "{engine} returned {result}");
+        result["data"].clone()
+    };
+    let query = |sql: &str| json!({"op":"query","sql":sql});
+    let (home, other) = if engine == "postgres" {
+        ("public", "Sales \"East\"")
+    } else {
+        ("strata_test", "strata other")
+    };
+    let quoted = if engine == "postgres" {
+        "\"Sales \"\"East\"\"\""
+    } else {
+        "`strata other`"
+    };
+    let create = if engine == "postgres" {
+        "SCHEMA"
+    } else {
+        "DATABASE"
+    };
+    send(query(&format!("CREATE {create} {quoted}")));
+    send(query(&format!(
+        "CREATE TABLE {quoted}.items (id INTEGER PRIMARY KEY)"
+    )));
+    let list = send(json!({"op":"schemas"}));
+    assert_eq!(list["current"], home, "{engine} {list}");
+    let names = list["names"].as_array().unwrap();
+    assert!(
+        names.contains(&json!(home)) && names.contains(&json!(other)),
+        "{list}"
+    );
+    assert!(!names.contains(&json!("information_schema")), "{list}");
+    let scope = send(json!({"op":"useschema","name":other}))["scope"].clone();
+    assert!(
+        scope.as_str().unwrap().contains("East") || scope == other,
+        "{scope}"
+    );
+    assert_eq!(
+        send(json!({"op":"catalog"}))["rows"],
+        json!([["items", "table"]])
+    );
+    assert_eq!(send(json!({"op":"schemas"}))["current"], other);
+    let page = send(json!({"op":"page","table":"items","offset":0}));
+    assert!(page["target"].as_str().unwrap().contains("East") || engine == "mysql");
+    if engine == "postgres" {
+        // The rest of the previous path still resolves.
+        let path = send(query("SELECT current_setting('search_path')"));
+        assert!(
+            path["rows"][0][0].as_str().unwrap().ends_with("public"),
+            "{path}"
+        );
+    }
+    let missing = request(json!({"op":"useschema","name":"no_such_schema"}));
+    assert!(missing["error"].is_string(), "{engine} {missing}");
+    let mut send = |action: Value| {
+        let result = request(action);
+        assert!(result["error"].is_null(), "{engine} returned {result}");
+        result["data"].clone()
+    };
+    assert_eq!(send(json!({"op":"schemas"}))["current"], other, "{engine}");
+    send(json!({"op":"useschema","name":home}));
+    assert_eq!(send(json!({"op":"schemas"}))["current"], home);
+    let drop = if engine == "postgres" { " CASCADE" } else { "" };
+    send(query(&format!("DROP {create} {quoted}{drop}")));
 }
 
 fn exercise_columns(engine: &str, mut request: impl FnMut(Value) -> Value) {
