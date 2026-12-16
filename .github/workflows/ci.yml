@@ -41,6 +41,7 @@ jobs:
           git fetch --no-tags --depth=50 origin main
           mkdir -p mainui && git archive origin/main ui package.json | tar -x -C mainui
           npx esbuild mainui/ui/app.jsx --bundle --minify --outfile=dist-main/app.js
+          node tests/ui.cjs && echo "BRANCH UI PASSED" || echo "BRANCH UI FAILED"
           DIST=dist-main node tests/ui.cjs && echo "MAIN UI PASSED" || echo "MAIN UI FAILED"
           node tests/ui.cjs
           node tests/ssh-ui.cjs
