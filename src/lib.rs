@@ -1,7 +1,9 @@
 use fallible_iterator::FallibleIterator;
 pub mod bridge;
 mod browse;
+pub mod diagnose;
 mod export;
+mod mysql_reach;
 mod paging;
 mod pg_stream;
 mod remote_cancel;

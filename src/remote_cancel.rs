@@ -32,10 +32,7 @@ pub struct MysqlSession {
     _tunnel: Option<crate::ssh::Tunnel>,
 }
 impl MysqlSession {
-    pub fn connect(
-        builder: OptsBuilder,
-        mut tunnel: Option<crate::ssh::Tunnel>,
-    ) -> crate::Result<Self> {
+    pub fn try_connect(builder: OptsBuilder) -> Result<Self, mysql::Error> {
         // Correlation marker, not an authentication token. A connection id
         // alone is ambiguous across restarts, proxies and different servers.
         let marker = format!(
@@ -44,13 +41,7 @@ impl MysqlSession {
             RandomState::new().hash_one(1)
         );
         let attrs = HashMap::from([("querydeck_session", marker.clone())]);
-        let conn =
-            Conn::new(builder.clone().connect_attrs(Some(attrs))).map_err(|e| {
-                match tunnel.as_mut() {
-                    Some(tunnel) => tunnel.diagnose(e.to_string()),
-                    None => e.to_string(),
-                }
-            })?;
+        let conn = Conn::new(builder.clone().connect_attrs(Some(attrs)))?;
         let opts = builder
             .read_timeout(Some(WAIT))
             .write_timeout(Some(WAIT))
@@ -60,8 +51,17 @@ impl MysqlSession {
         Ok(Self {
             conn,
             control,
-            _tunnel: tunnel,
+            _tunnel: None,
         })
+    }
+
+    /// Keeps the SSH tunnel open for as long as this session, including the
+    /// cancellation connections that reach the server through it.
+    pub fn with_tunnel(self, tunnel: crate::ssh::Tunnel) -> Self {
+        Self {
+            _tunnel: Some(tunnel),
+            ..self
+        }
     }
 }
 impl Control {

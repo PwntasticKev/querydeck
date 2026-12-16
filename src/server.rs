@@ -13,7 +13,7 @@ use url::Url;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_BUNDLE_BYTES: u64 = 4 * 1024 * 1024;
-const LOCAL_ONLY: &str = "Disabling TLS is only supported on localhost.";
+pub(crate) const LOCAL_ONLY: &str = "Disabling TLS is only supported on localhost.";
 const CONFLICT: &str = "No change saved. Refresh the row and check its current value.";
 const MYSQL_SSH_TLS: &str = "MySQL through SSH can verify TLS only against a CA certificate you choose, because the driver checks the hostname against the local tunnel. Choose the server's CA certificate, or turn off TLS for a database on the SSH server itself.";
 
@@ -209,7 +209,7 @@ fn connect_pg(
         builder.add_root_certificate(cert);
     }
     let tls = builder.build().map_err(|e| e.to_string())?;
-    PgSession::connect(&config, tls, tunnel)
+    PgSession::connect(&config, tls, tunnel).map_err(crate::diagnose::explain)
 }
 
 fn connect_mysql(
@@ -247,22 +247,25 @@ fn connect_mysql(
             // 127.0.0.1. The chain is still verified against the chosen CA.
             .with_danger_skip_domain_validation(ssh.is_some())
     });
-    let mut builder = OptsBuilder::from_opts(opts)
+    let (host, port) = (opts.get_ip_or_hostname().into_owned(), opts.get_tcp_port());
+    let builder = OptsBuilder::from_opts(opts)
         .prefer_socket(false)
         .tcp_connect_timeout(Some(TIMEOUT))
         .ssl_opts(ssl);
-    let tunnel = match ssh {
-        Some(ssh) => {
-            let (host, port) = ssh_target(&url, 3306)?;
-            let tunnel = Tunnel::open(ssh, (&host, port))?;
-            builder = builder
-                .ip_or_hostname(Some("127.0.0.1"))
-                .tcp_port(tunnel.port());
-            Some(tunnel)
-        }
-        None => None,
+    let Some(ssh) = ssh else {
+        return crate::mysql_reach::connect(builder, &host, port, !tls, TIMEOUT);
     };
-    MysqlSession::connect(builder, tunnel)
+    // The SSH server resolves the database host, so local address fallback
+    // does not apply. Plain text was already limited to localhost above.
+    let (host, port) = ssh_target(&url, 3306)?;
+    let mut tunnel = Tunnel::open(ssh, (&host, port))?;
+    let builder = builder
+        .ip_or_hostname(Some("127.0.0.1"))
+        .tcp_port(tunnel.port());
+    match MysqlSession::try_connect(builder) {
+        Ok(session) => Ok(session.with_tunnel(tunnel)),
+        Err(e) => Err(tunnel.diagnose(crate::diagnose::explain(e.to_string()))),
+    }
 }
 
 // Rows past the cap are dropped as they arrive instead of being collected
