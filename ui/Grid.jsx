@@ -40,6 +40,7 @@ import {
 } from "./rows.mjs";
 import { pageSize } from "./tableTools.mjs";
 import { PageNumber } from "./PageNumber";
+import { useCellTools, CopyRows } from "./CellTools";
 const none = [];
 function typeIcon(name, rows, i, keys) {
   if (keys.includes(name)) return KeyRound;
@@ -241,6 +242,16 @@ function Results({
   const start = table ? 0 : page * pageSize;
   const displayed = table ? visible : visible.slice(start, start + pageSize);
   const fullTable = tab.kind === "table" && !schema;
+  // Only a verified source names a table for SQL INSERT copies.
+  const copyTarget =
+    tab.kind === "table" || tab.source ? grid?.target : undefined;
+  const cells = useCellTools({
+    rows: displayed,
+    columns,
+    engine,
+    target: copyTarget,
+    error,
+  });
   const alter = schema && tab.kind === "table" && grid && !busy;
   async function exportFile() {
     const csv = [columns, ...visible]
@@ -389,6 +400,17 @@ function Results({
               disabled={!columns.length}
             />
           )}
+          {!schema && (
+            <CopyRows
+              columns={columns}
+              rows={visible}
+              engine={engine}
+              target={copyTarget}
+              copy={cells.copy}
+              error={error}
+              disabled={busy}
+            />
+          )}
           {table && (
             <Icon
               label="Refresh rows"
@@ -514,7 +536,10 @@ function Results({
                 </tr>
               </thead>
               {/* Keep the old page inert during a load without rebuilding each cell. */}
-              <tbody inert={!!busy}>
+              <tbody
+                inert={!!busy}
+                onContextMenu={schema ? undefined : cells.onContextMenu}
+              >
                 {displayed.map((row, index) => (
                   <Row
                     key={index}
@@ -625,6 +650,7 @@ function Results({
         )}
         <span className="engine wide">{engine}</span>
       </footer>
+      {cells.element}
       {action && grid && (
         <RowChange
           tab={tab}

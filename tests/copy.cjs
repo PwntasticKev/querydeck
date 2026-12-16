@@ -1,0 +1,62 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+
+const columns = ["id", "note", "id"];
+const rows = [
+  ["1", "tab\there", null],
+  ["2", 'say "hi"\nbye', "x"],
+];
+
+test("TSV quotes cells that contain separators and leaves null empty", async () => {
+  const { toTsv } = await import("../ui/copyFormats.mjs");
+  assert.equal(
+    toTsv(columns, rows),
+    'id\tnote\tid\n1\t"tab\there"\t\n2\t"say ""hi""\nbye"\tx',
+  );
+});
+
+test("JSON keeps repeated headings and nulls", async () => {
+  const { toJson } = await import("../ui/copyFormats.mjs");
+  assert.deepEqual(JSON.parse(toJson(columns, rows)), [
+    { id: "1", note: "tab\there", id_2: null },
+    { id: "2", note: 'say "hi"\nbye', id_2: "x" },
+  ]);
+});
+
+test("INSERT quotes identifiers and literals for each engine", async () => {
+  const { toInsert } = await import("../ui/copyFormats.mjs");
+  const cols = ['we"ird', "b`q"];
+  const data = [["O'Brien \\ path", null]];
+  assert.equal(
+    toInsert(cols, data, "PostgreSQL", '"public"."t"'),
+    `INSERT INTO "public"."t" ("we""ird", "b\`q") VALUES ('O''Brien \\ path', NULL);`,
+  );
+  assert.equal(
+    toInsert(cols, data, "MySQL", ""),
+    "INSERT INTO table_name (`we\"ird`, `b``q`) VALUES ('O''Brien \\\\ path', NULL);",
+  );
+});
+
+test("INSERT refuses binary placeholders instead of copying them as text", async () => {
+  const { toInsert } = await import("../ui/copyFormats.mjs");
+  assert.throws(
+    () => toInsert(["data"], [["[binary · 12 bytes]"]], "SQLite"),
+    /Binary values/,
+  );
+});
+
+test("the value viewer formats only JSON objects and arrays", async () => {
+  const { prettyJson, describeValue } = await import("../ui/valueView.mjs");
+  assert.equal(prettyJson('{"a":[1,2]}'), '{\n  "a": [\n    1,\n    2\n  ]\n}');
+  assert.equal(prettyJson('"text"'), null);
+  assert.equal(prettyJson("42"), null);
+  assert.equal(prettyJson("{not json"), null);
+  assert.equal(describeValue(null).kind, "null");
+  assert.equal(describeValue("[binary · 3 bytes]").kind, "binary");
+  assert.deepEqual(describeValue("é\nb"), {
+    kind: "text",
+    json: null,
+    length: 3,
+    lines: 2,
+  });
+});

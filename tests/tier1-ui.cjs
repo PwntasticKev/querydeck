@@ -108,6 +108,72 @@ async function transactions(page) {
   console.log("Transaction state, commit and rollback passed");
 }
 
+async function copying(page) {
+  const { btn, runSql, snap } = helpers(page);
+  const copied = () => page.evaluate(() => window.copied.at(-1));
+  await runSql(
+    "select id, name, email from customers order by id limit 3",
+    false,
+  );
+  const cell = page
+    .locator("tbody td")
+    .getByText("Olivia Bennett", { exact: true });
+  await cell.click({ button: "right" });
+  await snap("cell-menu-light");
+  await btn("Copy value").click();
+  await page.getByRole("status").getByText("Copied value").waitFor();
+  assert.equal(await copied(), "Olivia Bennett");
+  await cell.click({ button: "right" });
+  await btn("Copy row as SQL INSERT").click();
+  assert.equal(
+    await copied(),
+    `INSERT INTO "main"."customers" ("id", "name", "email") VALUES ('1', 'Olivia Bennett', 'olivia.b@example.com');`,
+  );
+  await btn("Copy rows").click();
+  await btn("As JSON").click();
+  const json = JSON.parse(await copied());
+  assert.equal(json.length, 3);
+  assert.deepEqual(json[0], {
+    id: "1",
+    name: "Olivia Bennett",
+    email: "olivia.b@example.com",
+  });
+  await btn("Copy rows").click();
+  await btn("As TSV").click();
+  assert.match(await copied(), /^id\tname\temail\n1\tOlivia Bennett\t/);
+
+  await runSql(
+    `select '{"customer":{"id":1,"tags":["vip",null]}}' as payload, null as missing`,
+    false,
+  );
+  await page.locator("tbody td").first().waitFor();
+  await page.locator("tbody td").nth(1).click({ button: "right" });
+  await btn("View value").click();
+  const viewer = page.getByLabel("Value of payload");
+  await viewer.waitFor();
+  assert.match(await viewer.innerText(), /"tags": \[\n\s+"vip",\n\s+null/);
+  await snap("value-viewer-light");
+  await page.getByLabel("Format JSON").uncheck();
+  assert.equal(
+    await viewer.innerText(),
+    '{"customer":{"id":1,"tags":["vip",null]}}',
+  );
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Copy", exact: true })
+    .click();
+  assert.equal(await copied(), '{"customer":{"id":1,"tags":["vip",null]}}');
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Close", exact: true })
+    .first()
+    .click();
+  await page.locator("tbody td").nth(2).click({ button: "right" });
+  assert.ok(await btn("Copy value").isDisabled());
+  await page.keyboard.press("Escape");
+  console.log("Grid copy and value viewer passed");
+}
+
 async function main() {
   fs.mkdirSync("screenshots", { recursive: true });
   const browser = await chromium.launch({
@@ -119,6 +185,7 @@ async function main() {
       colorScheme: "light",
     });
     await transactions(page);
+    await copying(page);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
