@@ -25,8 +25,11 @@ export function ContextMenu({
         Math.max(6, Math.min(y, innerHeight - node.offsetHeight - 6)) + "px";
     };
     fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(node);
     window.addEventListener("resize", fit);
     return () => {
+      observer.disconnect();
       window.removeEventListener("resize", fit);
       node.close();
     };
@@ -51,7 +54,10 @@ export function ContextMenu({
       {...useBackdrop(close)}
       className={"tab-actions " + className}
       aria-label={"Actions for " + name}
-      onCancel={close}
+      onCancel={(event) => {
+        event.preventDefault();
+        close();
+      }}
       onKeyDown={navigate}
     >
       {children}

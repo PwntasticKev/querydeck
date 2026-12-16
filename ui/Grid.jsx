@@ -28,7 +28,7 @@ import { QueryColumns } from "./QueryColumns";
 import { RowChange } from "./RowChange";
 import { TableView, viewLabel } from "./TableView";
 import { ExportTable } from "./ExportTable";
-import { Column } from "./Column";
+import { Column, EditTable } from "./Column";
 import { Inline, EditTools, useCellEditor } from "./Inline";
 import {
   filterRows,
@@ -162,7 +162,9 @@ function Results({
   const [action, setAction] = useState(null);
   const [view, setView] = useState(false);
   const [project, setProject] = useState(() => !!tab.gridView.current?.project);
-  const [column, setColumn] = useState(null);
+  const [column, setColumn] = useState(() =>
+    tab.gridView.current?.edit ? { choose: true } : null,
+  );
   const [saved] = useState(() => tab.gridView.current);
   const [requestedPage, setPage] = useState(saved?.page ?? 0);
   const scroll = useRef(null);
@@ -687,7 +689,10 @@ function Results({
           open={openDraft}
         />
       )}
-      {column && (
+      {column?.choose && alter && (
+        <EditTable target={grid.target} fields={fields} choose={setColumn} />
+      )}
+      {column && !column.choose && (
         <Column
           tab={tab}
           connection={connection}

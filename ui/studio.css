@@ -72,16 +72,16 @@ button:not(:disabled):active {
 aside {
   width: 252px;
 }
-aside header,
+aside > header,
 .tabs {
   height: 48px;
 }
-aside header {
+aside > header {
   font-size: 18px;
   letter-spacing: -0.65px;
   gap: 9px;
 }
-aside header .icon:hover,
+aside > header .icon:hover,
 .tools .icon:hover,
 .tabs .icon:hover {
   color: var(--text);
@@ -130,7 +130,17 @@ nav {
 .group {
   font-size: 12px;
   font-weight: 500;
-  padding: 9px 0 5px 21px;
+  padding: 7px 0 7px 8px;
+}
+.group svg:nth-child(2),
+.newsql svg {
+  color: var(--blue);
+}
+.group svg.lucide-panels-top-left {
+  color: var(--green);
+}
+.sidebarTitle > svg {
+  color: var(--sub);
 }
 .group small {
   font-size: 11px;
@@ -162,7 +172,7 @@ nav {
   padding: 5px 9px 5px 55px;
 }
 .newsql {
-  margin-left: 16px;
+  margin-left: 20px;
 }
 .tabs {
   padding: 0 12px 0 9px;
@@ -409,12 +419,12 @@ dialog .primary,
 .app {
   --window-controls: 90px;
 }
-aside header,
+aside > header,
 .tabs {
   -webkit-user-select: none;
   user-select: none;
 }
-aside header {
+aside > header {
   padding-left: var(--window-controls);
   font-size: 15px;
   gap: 5px;
@@ -441,11 +451,11 @@ main:first-child .tabs {
   font-family: "Segoe UI", sans-serif;
   --mono: Consolas, monospace;
 }
-aside header .querydeck {
+aside > header .querydeck {
   width: 27px;
   flex: none;
 }
-aside header .icon {
+aside > header .icon {
   flex: none;
 }
 .release {

@@ -50,6 +50,20 @@ fn browse_and_edit_remote_tables() {
         assert!(send(json!({"op":"test","url":secure,"ca":ca}))["version"].is_string());
         send(json!({"op":"open", "url":secure,"ca":ca}));
         for sql in [
+            "CREATE TABLE script_test (id INTEGER PRIMARY KEY, body TEXT, doubled INTEGER GENERATED ALWAYS AS (id * 2) STORED)",
+            "INSERT INTO script_test(id,body) VALUES (12,'O''Neil'), (34,NULL)",
+        ] {
+            send(json!({"op":"query", "sql":sql}));
+        }
+        let script = send(json!({"op":"tablescript","table":"script_test"}));
+        send(json!({"op":"query","sql":"DROP TABLE script_test"}));
+        send(json!({"op":"query","sql":script["sql"]}));
+        assert_eq!(
+            send(json!({"op":"query","sql":"SELECT * FROM script_test ORDER BY id"}))["rows"],
+            json!([["12","O'Neil","24"],["34",null,"68"]])
+        );
+        send(json!({"op":"query","sql":"DROP TABLE script_test"}));
+        for sql in [
             "CREATE TABLE notes (account INTEGER, id INTEGER, body TEXT, PRIMARY KEY(account, id))",
             "INSERT INTO notes VALUES (1,1,'keep'), (2,1,NULL)",
             "CREATE VIEW drafts AS SELECT * FROM notes WHERE body IS NULL",

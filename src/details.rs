@@ -42,7 +42,7 @@ impl Database {
         Ok(self.query(sql)?.rows)
     }
 
-    fn ddl(&mut self, table: &str) -> Result<String> {
+    pub(crate) fn ddl(&mut self, table: &str) -> Result<String> {
         match self {
             Self::Local(_) => self.sqlite_ddl(table),
             Self::Remote(_, true) => {
@@ -224,7 +224,7 @@ impl Database {
 }
 
 // The relation's oid in the current schema, or NULL when it is missing.
-fn pg_relation(table: &str) -> String {
+pub(crate) fn pg_relation(table: &str) -> String {
     let literal = quote(table, '\'').replace('\\', "\\\\");
     format!(
         "(SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace

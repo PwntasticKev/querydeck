@@ -13,6 +13,7 @@ mod schema;
 mod server;
 pub mod ssh;
 mod session;
+mod table_script;
 pub use session::Transaction;
 #[derive(Serialize)]
 struct Page {

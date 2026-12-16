@@ -42,6 +42,9 @@ import { disconnectNote } from "./transaction.mjs";
 import { SchemaPicker } from "./SchemaPicker";
 import "./style.css";
 import "./studio.css";
+// QueryDeck supplies its own menus. Keep the event available to those handlers.
+window.addEventListener("contextmenu", (event) => event.preventDefault(), true);
+
 const example = `select
   id, name, email, city,
   status, orders, joined_at
@@ -237,7 +240,8 @@ function App({ demo, first }) {
       change(t.id, {
         gridView: {
           current: {
-            schema: view === "structure",
+            schema: view === "structure" || view === "edit",
+            edit: view === "edit",
             project: view === "project",
           },
         },
