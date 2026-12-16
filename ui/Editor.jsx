@@ -253,7 +253,8 @@ export function Editor({
       return onError(error.message);
     }
     if (!text.trim()) return;
-    const reason = reviewReason(text);
+    // Run current is a deliberate, single-statement chord: skip the review.
+    const reason = mode === "current" ? null : reviewReason(text);
     if (!reason) return onRun(text);
     const pending = {
       reason,
@@ -352,17 +353,23 @@ export function Editor({
               disabled={tab.busy || !tab.sql.trim()}
             />
           )}
-          <Icon label="Format SQL" glyph={AlignLeft} onClick={prettify} />
-          <Icon label="SQL files" glyph={FolderOpen} onClick={onFiles} />
-          <Icon label="Query history" glyph={History} onClick={onHistory} />
-          <Icon
-            glyph={ListTree}
-            label="SQL outline"
-            aria-pressed={cursor !== null}
-            onClick={() =>
-              follow(cursor === null ? view.current.state.selection.main : null)
-            }
-          />
+          <div className="tool-group" role="group" aria-label="Editor tools">
+            <Icon label="Format SQL" glyph={AlignLeft} onClick={prettify} />
+            <Icon
+              label="SQL outline"
+              glyph={ListTree}
+              aria-pressed={cursor !== null}
+              onClick={() =>
+                follow(
+                  cursor === null ? view.current.state.selection.main : null,
+                )
+              }
+            />
+          </div>
+          <div className="tool-group" role="group" aria-label="Query sources">
+            <Icon label="SQL files" glyph={FolderOpen} onClick={onFiles} />
+            <Icon label="Query history" glyph={History} onClick={onHistory} />
+          </div>
           <div className="spacer" />
           {!profile.retired && (
             <TransactionState
