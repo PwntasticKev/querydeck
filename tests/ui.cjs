@@ -561,9 +561,11 @@ async function main() {
     await editor.fill("SELECT id FROM customers");
     await btn("Format SQL").click();
     assert.match(await editor.innerText(), /select\s+id\s+from\s+customers/);
-    await editor.fill("select customers");
-    await page.keyboard.press("End");
-    await page.keyboard.type(".");
+    // Type it like a user: fill() swaps the editor's DOM in one step, and a
+    // key pressed right after can merge into that edit, which never opens
+    // completion.
+    await editor.fill("");
+    await page.keyboard.type("select customers.");
     await page
       .locator(".cm-tooltip-autocomplete")
       .getByText("memo", { exact: true })

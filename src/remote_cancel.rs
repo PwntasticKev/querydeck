@@ -28,6 +28,8 @@ pub enum Delivery {
 pub struct MysqlSession {
     pub conn: Conn,
     pub control: Control,
+    // Declared last so it outlives the connection's quit message on drop.
+    _tunnel: Option<crate::ssh::Tunnel>,
 }
 impl MysqlSession {
     pub fn try_connect(builder: OptsBuilder) -> Result<Self, mysql::Error> {
@@ -46,7 +48,20 @@ impl MysqlSession {
             .tcp_connect_timeout(Some(WAIT))
             .into();
         let control = Control::My(opts, conn.connection_id(), marker);
-        Ok(Self { conn, control })
+        Ok(Self {
+            conn,
+            control,
+            _tunnel: None,
+        })
+    }
+
+    /// Keeps the SSH tunnel open for as long as this session, including the
+    /// cancellation connections that reach the server through it.
+    pub fn with_tunnel(self, tunnel: crate::ssh::Tunnel) -> Self {
+        Self {
+            _tunnel: Some(tunnel),
+            ..self
+        }
     }
 }
 impl Control {

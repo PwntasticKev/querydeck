@@ -56,6 +56,8 @@ for ((n=0; n<150; n++)); do
 done
 grep -q 'ready for connections' "$work/mysql.log"
 perl -e 'alarm 75; exec @ARGV' cargo test --offline --locked -j 4 --test servers -- --ignored
+# The same databases through a disposable loopback SSH server.
+perl -e 'alarm 120; exec @ARGV' cargo test --offline --locked -j 4 --test ssh_tunnel -- --ignored
 
 # Compare previously built local binaries only when explicitly requested.
 if [[ "${QUERYDECK_BENCHMARK:-}" == 1 ]]; then

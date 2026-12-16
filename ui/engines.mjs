@@ -1,3 +1,6 @@
+import { windows, absolutePath } from "./paths.mjs";
+import { sshFields, storedSsh, sshRequest } from "./ssh.mjs";
+
 // Providers share a wire protocol and editor dialect. Store UI preferences
 // separately from the canonical engine so existing profiles keep working.
 export const engines = [
@@ -15,6 +18,8 @@ export const engines = [
   { name: "Amazon Aurora MySQL", engine: "MySQL", port: 3306, aurora: true },
 ];
 
+// With an SSH tunnel the host is resolved by the SSH server, so localhost
+// means the SSH server itself.
 export const local = (host) =>
   /^(localhost|127\.0\.0\.1|::1|\[::1\])$/i.test(host.trim());
 
@@ -30,19 +35,7 @@ function serverUrl({ engine, host, port, user, database, tls }, password) {
   return `${scheme}://${credentials}@${address}:${port}/${encodeURIComponent(database)}?sslmode=${tls ? "require" : "disable"}`;
 }
 
-export const windows = /^win/i.test(globalThis.navigator?.platform ?? "");
-
-function absolutePath(path, onWindows) {
-  if (!path || path.includes("\0")) return false;
-  if (!onWindows) return path.startsWith("/");
-  const normalized = path.replaceAll("\\", "/");
-  // Accept drive roots and UNC shares. Exclude device namespaces and
-  // paths whose interpretation depends on the current drive or directory.
-  return (
-    /^[a-z]:\//i.test(normalized) ||
-    /^\/\/(?![.?]\/)[^/]+\/[^/]+\/.+/.test(normalized)
-  );
-}
+export { windows };
 
 export function connection(fields, provider, id, rds, onWindows = windows) {
   const { engine, name: providerName } = provider;
@@ -69,6 +62,11 @@ export function connection(fields, provider, id, rds, onWindows = windows) {
     throw new Error("Enter a port from 1 to 65535.");
   if (ca && !absolutePath(ca, onWindows))
     throw new Error("Choose a PEM file using its absolute path.");
+  const tunnel = fields.has("ssh") ? sshFields(fields, onWindows) : null;
+  if (tunnel && engine === "MySQL" && tls && !ca)
+    throw new Error(
+      "MySQL through SSH needs the server's CA certificate for TLS. Choose it, or turn off TLS for a database on the SSH server itself.",
+    );
   const profile = {
     ...base,
     name: name || `${database} @ ${host}`,
@@ -79,15 +77,25 @@ export function connection(fields, provider, id, rds, onWindows = windows) {
     tls,
     ca,
     rds,
+    ...(tunnel ? { ssh: tunnel.ssh } : {}),
   };
-  return { profile, url: serverUrl(profile, fields.get("password")) };
+  return {
+    profile,
+    url: serverUrl(profile, fields.get("password")),
+    secret: tunnel?.secret ?? "",
+  };
 }
 
-export async function testConnection(call, { profile, url }) {
+export async function testConnection(call, { profile, url, secret }) {
   const db =
     "test-" + Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
   try {
-    const { data, ms } = await call("test", { db, url, ca: profile.ca });
+    const { data, ms } = await call("test", {
+      db,
+      url,
+      ca: profile.ca,
+      ssh: sshRequest(profile.ssh, secret),
+    });
     if (typeof data?.version !== "string" || !Number.isFinite(ms))
       throw new Error("Test returned an unexpected response.");
     return `${data.version} · ${Math.max(1, Math.round(ms))} ms`;
@@ -112,6 +120,7 @@ function storedProfile(record) {
     tls,
     ca,
     rds,
+    ssh,
   } = record;
   if (
     ![id, name].every((value) => typeof value === "string" && value.trim()) ||
@@ -141,6 +150,8 @@ function storedProfile(record) {
     return null;
   if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
   if (ca != null && typeof ca !== "string") return null;
+  const tunnel = ssh == null ? null : storedSsh(ssh, windows);
+  if (ssh != null && !tunnel) return null;
   return {
     ...base,
     host,
@@ -150,6 +161,7 @@ function storedProfile(record) {
     tls: tls !== false || !local(host) || !!rds,
     ca: ca ?? "",
     rds: !!rds,
+    ...(tunnel ? { ssh: tunnel } : {}),
   };
 }
 

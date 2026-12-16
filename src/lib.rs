@@ -11,6 +11,7 @@ mod remote_cancel;
 mod row;
 mod schema;
 mod server;
+pub mod ssh;
 mod session;
 pub use session::Transaction;
 #[derive(Serialize)]
@@ -89,18 +90,27 @@ fn ident(s: &str) -> String {
 }
 impl Database {
     pub fn connect(url: &str) -> Result<Self> {
-        Self::open(url, false, None)
+        Self::open(url, false, None, None)
     }
-    fn open(url: &str, existing: bool, ca: Option<&str>) -> Result<Self> {
+    fn open(
+        url: &str,
+        existing: bool,
+        ca: Option<&str>,
+        ssh: Option<ssh::Request>,
+    ) -> Result<Self> {
         let ca = ca.filter(|s| !s.trim().is_empty());
         if url.starts_with("postgres://")
             || url.starts_with("postgresql://")
             || url.starts_with("mysql://")
         {
+            let ssh = ssh.map(ssh::Request::validate).transpose()?;
             return Ok(Self::Remote(
-                Box::new(Server::connect(url, ca)?),
+                Box::new(Server::connect(url, ca, ssh)?),
                 url.starts_with("mysql://"),
             ));
+        }
+        if ssh.is_some() {
+            return Err("SQLite files do not use SSH. Turn off the SSH tunnel.".into());
         }
         if url.trim().is_empty() {
             return Err("Enter a file path.".into());

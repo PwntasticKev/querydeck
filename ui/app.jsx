@@ -22,6 +22,7 @@ import { createRoot } from "react-dom/client";
 
 import { Updates } from "./Updates";
 import { storedProfiles, windows } from "./engines.mjs";
+import { sshRequest } from "./ssh.mjs";
 import { Editor } from "./Editor";
 import { Sidebar } from "./Sidebar";
 import { Files } from "./Files";
@@ -349,11 +350,17 @@ function App({ demo, first }) {
         "Keep the original connection details for these drafts. Use a new connection for a different destination.",
       );
   }
-  async function connect(p, url) {
+  async function connect(p, url, secret) {
     guardDrafts(p);
     const id = p.id || "db-" + Date.now();
     try {
-      await call("open", { db: id, url, existing: !!p.id, ca: p.ca });
+      await call("open", {
+        db: id,
+        url,
+        existing: !!p.id,
+        ca: p.ca,
+        ssh: sshRequest(p.ssh, secret),
+      });
       const next = {
         ...p,
         id,
