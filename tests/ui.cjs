@@ -21,6 +21,10 @@ async function main() {
     page.setDefaultTimeout(5000);
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
+    const warnings = [];
+    page.on("console", (m) => {
+      if (["warning", "error"].includes(m.type())) warnings.push(m.text());
+    });
     const windowActions = [];
     const unexpected = [];
     const file = path.join(tmp, "test.sqlite");
@@ -567,7 +571,15 @@ async function main() {
     await page
       .locator(".cm-tooltip-autocomplete")
       .getByText("memo", { exact: true })
-      .waitFor();
+      .waitFor()
+      .catch(async (error) => {
+        await snap("completion-failure");
+        const tooltip = page.locator(".cm-tooltip-autocomplete");
+        console.error("Completion tooltip:", await tooltip.allInnerTexts());
+        console.error("Console warnings:", warnings);
+        console.error("Last operations:", operations.slice(-12));
+        throw error;
+      });
     await snap("completion");
     await page.keyboard.press("Escape");
     await editor.fill(
