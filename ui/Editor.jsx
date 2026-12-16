@@ -1,5 +1,9 @@
+import { showMinimap } from "@replit/codemirror-minimap";
+import { Preferences, useHints } from "./Preferences";
+import { commandFor } from "./preferences.mjs";
 import React, { useLayoutEffect, useRef, useState } from "react";
-import { Compartment } from "@codemirror/state";
+import QueryDivider from "./QueryDivider";
+import { Compartment, Prec, StateEffect, StateField } from "@codemirror/state";
 import { call } from "./ipc";
 import { explain, documentStatement } from "./outline.mjs";
 import Outline from "./Outline";
@@ -8,7 +12,7 @@ import "./outline.css";
 import { reviewReason, columnSource } from "./manual.mjs";
 import Review from "./Review";
 import { basicSetup } from "codemirror";
-import { EditorView } from "@codemirror/view";
+import { Decoration, EditorView } from "@codemirror/view";
 import { sql, SQLite, PostgreSQL, MySQL } from "@codemirror/lang-sql";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { tags } from "@lezer/highlight";
@@ -16,6 +20,7 @@ import { formatSql } from "./format.mjs";
 import { Square, ListTree, History, AlignLeft, FolderOpen } from "lucide-react";
 import { Icon } from "./shared";
 import { schemaExtension } from "./editorSchema.mjs";
+import { TransactionState } from "./Transaction";
 const colors = HighlightStyle.define([
   { tag: tags.keyword, color: "var(--keyword)" },
   { tag: tags.string, color: "var(--string)" },
@@ -23,8 +28,90 @@ const colors = HighlightStyle.define([
   { tag: tags.operator, color: "var(--blue)" },
   { tag: tags.comment, color: "var(--muted)" },
 ]);
+// A clause jump is visual only. A real SQL selection changes what Run executes.
+const showSection = StateEffect.define();
+const sectionHighlight = StateField.define({
+  create: () => Decoration.none,
+  update(value, transaction) {
+    const effect = transaction.effects.find((effect) => effect.is(showSection));
+    if (effect) {
+      const { from, to } = effect.value;
+      const end =
+        from + transaction.newDoc.sliceString(from, to).trimEnd().length;
+      return Decoration.set([
+        Decoration.mark({ class: "cm-outline-section" }).range(from, end),
+      ]);
+    }
+    return transaction.docChanged || transaction.selection
+      ? Decoration.none
+      : value;
+  },
+  provide: (field) => Prec.lowest(EditorView.decorations.from(field)),
+});
 // Compartments are scoped to each EditorState. The view and its React
 // callbacks are disposable, while undo history and selections belong to a tab.
+const presentation = new Compartment();
+const minimap = showMinimap.of({
+  create: () => ({ dom: document.createElement("div") }),
+  displayText: "blocks",
+  showOverlay: "always",
+});
+function displayOptions(options) {
+  return [
+    options.wrap ? EditorView.lineWrapping : [],
+    options.minimap ? minimap : [],
+  ];
+}
+function useDisplay(view, options) {
+  useLayoutEffect(() => {
+    const editor = view.current;
+    editor.dispatch({
+      effects: presentation.reconfigure(displayOptions(options)),
+    });
+    editor.requestMeasure();
+  }, [options]);
+}
+function codeProps(options) {
+  return {
+    className: "code sql-code",
+    "data-palette": options.palette,
+    "data-numbers": options.numbers,
+    "data-fold": options.folding,
+    "data-highlight": options.highlight,
+    style: {
+      "--sql-font": options.font.trim()
+        ? JSON.stringify(options.font.trim()) + ", var(--mono)"
+        : "var(--mono)",
+      "--sql-size": options.size + "px",
+      "--sql-leading": options.leading,
+    },
+  };
+}
+export function Preview({ options }) {
+  const box = useRef(),
+    view = useRef();
+  useLayoutEffect(() => {
+    const doc = formatSql(
+      "select city, count(*) as orders, sum(total) as revenue from orders where status = 'shipped' and total > 25 group by city order by revenue desc limit 20;",
+      "SQLite",
+      options.keywordCase,
+    );
+    const editor = (view.current = new EditorView({
+      parent: box.current,
+      doc: "-- Sales by city\n" + doc,
+      extensions: [
+        basicSetup,
+        sql({ dialect: SQLite }),
+        syntaxHighlighting(colors),
+        presentation.of([]),
+        EditorView.editable.of(false),
+      ],
+    }));
+    return () => editor.destroy();
+  }, [options.keywordCase]);
+  useDisplay(view, options);
+  return <div ref={box} {...codeProps(options)} />;
+}
 const metadata = new Compartment();
 const dialects = { SQLite, PostgreSQL, MySQL };
 function build(tables, engine, db) {
@@ -46,17 +133,26 @@ export function Editor({
   tab,
   profile,
   tables,
-  onRun,
+  onRun: execute,
   onCancel,
   onReconnect,
   onChange,
   onHistory,
   onFiles,
   onError,
+  onEndTransaction,
 }) {
+  const { editor: options, keys } = React.useContext(Preferences);
+  const hint = useHints();
   const [selected, setSelected] = useState(
     () => tab.editor.current?.state.selection.main.empty === false,
   );
+  const [initialHeight] = useState(() => tab.editor.current?.height);
+  const [closed, setClosed] = useState(() => tab.editor.current?.closed);
+  function onRun(text, plan) {
+    setClosed(null);
+    return execute(text, plan);
+  }
   const [cursor, follow] = useState(null);
   const [request, review] = useState(null);
 
@@ -74,7 +170,8 @@ export function Editor({
       doc: tab.sql,
       extensions: [
         basicSetup,
-        EditorView.lineWrapping,
+        sectionHighlight,
+        presentation.of([]),
         metadata.of(schema),
         syntaxHighlighting(colors),
         EditorView.contentAttributes.of({
@@ -86,7 +183,7 @@ export function Editor({
         instance.update(transactions);
         if (transactions.some((tr) => tr.selection || tr.docChanged)) {
           setSelected(!instance.state.selection.main.empty);
-          const pos = instance.state.selection.main.from;
+          const pos = instance.state.selection.main;
           follow((old) => (old === null ? null : pos));
         }
         if (transactions.some((tr) => tr.docChanged))
@@ -95,11 +192,13 @@ export function Editor({
     });
     view.current = editor;
     tab.editor.current = null;
-    if (previous?.outline) follow(editor.state.selection.main.from);
+    if (previous?.outline) follow(editor.state.selection.main);
     if (!tab.sql && !previous) editor.focus();
     return () => {
       tab.editor.current = {
         state: editor.state,
+        height: box.current.closest(".editor").style.height,
+        closed: box.current.closest(".editor").dataset.closed,
         scroll: editor.scrollSnapshot(),
         outline: !!box.current?.parentElement?.querySelector(".outline"),
       };
@@ -111,12 +210,20 @@ export function Editor({
     if (metadata.get(editor.state) !== schema)
       editor.dispatch({ effects: metadata.reconfigure(schema) });
   }, [schema, metadata]);
+  useDisplay(view, options);
   function jump(part, whole) {
     const editor = view.current;
     if (window.matchMedia("(max-width: 740px)").matches) follow(null);
+    // At a shared semicolon boundary Run current prefers the preceding statement.
+    const adjacent =
+      part.from > 0 && editor.state.sliceDoc(part.from - 1, part.from) === ";";
+    const anchor = !whole && adjacent ? part.from + 1 : part.from;
     editor.dispatch({
-      selection: { anchor: part.from, head: whole ? part.to : part.from },
-      effects: EditorView.scrollIntoView(part.from, { y: "center" }),
+      selection: { anchor, head: whole ? part.to : anchor },
+      effects: [
+        showSection.of(part),
+        EditorView.scrollIntoView(part.from, { y: "center" }),
+      ],
     });
     editor.focus();
   }
@@ -184,7 +291,11 @@ export function Editor({
         changes: {
           from: 0,
           to: doc.length,
-          insert: formatSql(doc.toString(), profile.engine),
+          insert: formatSql(
+            doc.toString(),
+            profile.engine,
+            options.keywordCase,
+          ),
         },
       });
     } catch (e) {
@@ -195,16 +306,18 @@ export function Editor({
     <>
       <section
         className="editor"
+        data-closed={closed}
+        style={{ height: initialHeight }}
         onKeyDownCapture={(e) => {
+          const id = commandFor(keys, e);
           if (
             box.current?.contains(e.target) &&
             !e.nativeEvent.isComposing &&
-            (e.metaKey || e.ctrlKey) &&
-            e.key === "Enter"
+            (id === "run" || id === "current")
           ) {
             e.preventDefault();
             e.stopPropagation();
-            if (!e.repeat) run(e.shiftKey ? "current" : "default");
+            if (!e.repeat) run(id === "current" ? "current" : "default");
           }
         }}
       >
@@ -218,8 +331,12 @@ export function Editor({
               className="danger"
               title={
                 profile.engine === "SQLite"
-                  ? "Interrupt this query (⌘/Ctrl + .). Earlier writes can persist and interrupted writes can roll back a transaction."
-                  : "Request cancellation on this session (⌘/Ctrl + .). Writes may have committed. Check transaction state."
+                  ? "Interrupt this query" +
+                    hint("cancel") +
+                    ". Earlier writes can persist and interrupted writes can roll back a transaction."
+                  : "Request cancellation on this session" +
+                    hint("cancel") +
+                    ". Writes may have committed. Check transaction state."
               }
               disabled={tab.cancelling}
               onClick={onCancel}
@@ -243,12 +360,17 @@ export function Editor({
             label="SQL outline"
             aria-pressed={cursor !== null}
             onClick={() =>
-              follow(
-                cursor === null ? view.current.state.selection.main.from : null,
-              )
+              follow(cursor === null ? view.current.state.selection.main : null)
             }
           />
           <div className="spacer" />
+          {!profile.retired && (
+            <TransactionState
+              state={profile.transaction}
+              busy={tab.busy}
+              onEnd={onEndTransaction}
+            />
+          )}
           <span className="target">
             <i className={profile.retired ? "dot off" : "dot"} />
             <span className="wide">{profile.engine}</span>
@@ -256,7 +378,7 @@ export function Editor({
           </span>
         </div>
         <div className="editor-body">
-          <div ref={box} className="code" />
+          <div ref={box} {...codeProps(options)} />
           {cursor !== null && (
             <Outline
               sql={view.current.state.doc.toString()}
@@ -271,6 +393,7 @@ export function Editor({
           )}
         </div>
       </section>
+      <QueryDivider closed={closed} setClosed={setClosed} />
       {request && (
         <Review
           request={request}

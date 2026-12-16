@@ -40,9 +40,12 @@ jobs:
         run: |
           cargo build --locked --release --bin fixture
           mkdir -p screenshots
+          node tests/settings-ui.cjs
           node tests/ui.cjs
           node tests/history-ui.cjs
           node tests/history-ui.cjs --flow
+          node tests/ssh-ui.cjs
+          node tests/tier1-ui.cjs
       - name: Update helper policy tests
         run: bash macos/test-update.sh
       - if: failure()

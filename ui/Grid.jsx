@@ -28,7 +28,7 @@ import { QueryColumns } from "./QueryColumns";
 import { RowChange } from "./RowChange";
 import { TableView, viewLabel } from "./TableView";
 import { ExportTable } from "./ExportTable";
-import { Column } from "./Column";
+import { Column, EditTable } from "./Column";
 import { Inline, EditTools, useCellEditor } from "./Inline";
 import {
   filterRows,
@@ -40,6 +40,8 @@ import {
 } from "./rows.mjs";
 import { pageSize } from "./tableTools.mjs";
 import { PageNumber } from "./PageNumber";
+import { useCellTools, CopyRows } from "./CellTools";
+import { StructureDetails } from "./StructureDetails";
 const none = [];
 function typeIcon(name, rows, i, keys) {
   if (keys.includes(name)) return KeyRound;
@@ -160,7 +162,9 @@ function Results({
   const [action, setAction] = useState(null);
   const [view, setView] = useState(false);
   const [project, setProject] = useState(() => !!tab.gridView.current?.project);
-  const [column, setColumn] = useState(null);
+  const [column, setColumn] = useState(() =>
+    tab.gridView.current?.edit ? { choose: true } : null,
+  );
   const [saved] = useState(() => tab.gridView.current);
   const [requestedPage, setPage] = useState(saved?.page ?? 0);
   const scroll = useRef(null);
@@ -241,6 +245,16 @@ function Results({
   const start = table ? 0 : page * pageSize;
   const displayed = table ? visible : visible.slice(start, start + pageSize);
   const fullTable = tab.kind === "table" && !schema;
+  // Only a verified source names a table for SQL INSERT copies.
+  const copyTarget =
+    tab.kind === "table" || tab.source ? grid?.target : undefined;
+  const cells = useCellTools({
+    rows: displayed,
+    columns,
+    engine,
+    target: copyTarget,
+    error,
+  });
   const alter = schema && tab.kind === "table" && grid && !busy;
   async function exportFile() {
     const csv = [columns, ...visible]
@@ -389,6 +403,17 @@ function Results({
               disabled={!columns.length}
             />
           )}
+          {!schema && (
+            <CopyRows
+              columns={columns}
+              rows={visible}
+              engine={engine}
+              target={copyTarget}
+              copy={cells.copy}
+              error={error}
+              disabled={busy}
+            />
+          )}
           {table && (
             <Icon
               label="Refresh rows"
@@ -514,7 +539,10 @@ function Results({
                 </tr>
               </thead>
               {/* Keep the old page inert during a load without rebuilding each cell. */}
-              <tbody inert={!!busy}>
+              <tbody
+                inert={!!busy}
+                onContextMenu={schema ? undefined : cells.onContextMenu}
+              >
                 {displayed.map((row, index) => (
                   <Row
                     key={index}
@@ -552,6 +580,14 @@ function Results({
             </table>
             {!visible.length && (
               <p>{filter ? "No matching rows" : "No rows returned"}</p>
+            )}
+            {schema && table && (
+              <StructureDetails
+                db={tab.db}
+                table={table}
+                version={grid}
+                copy={cells.copy}
+              />
             )}
           </>
         )}
@@ -625,6 +661,7 @@ function Results({
         )}
         <span className="engine wide">{engine}</span>
       </footer>
+      {cells.element}
       {action && grid && (
         <RowChange
           tab={tab}
@@ -652,7 +689,10 @@ function Results({
           open={openDraft}
         />
       )}
-      {column && (
+      {column?.choose && alter && (
+        <EditTable target={grid.target} fields={fields} choose={setColumn} />
+      )}
+      {column && !column.choose && (
         <Column
           tab={tab}
           connection={connection}

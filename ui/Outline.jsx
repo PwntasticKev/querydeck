@@ -7,6 +7,7 @@ import {
   SquareTerminal,
 } from "lucide-react";
 import { Icon } from "./shared";
+import { SideDivider } from "./SideDivider";
 import { outline, currentStatement } from "./outline.mjs";
 
 function inspect(sql, engine) {
@@ -39,7 +40,9 @@ function Entry({ item, active, jump, filter }) {
           onClick={() => jump(item, true)}
           title="Select whole statement"
           aria-label={"Select statement at line " + item.line}
-          aria-current={active && !expanded ? "true" : undefined}
+          aria-current={
+            active === item || (active && !expanded) ? "true" : undefined
+          }
         >
           <SquareTerminal size={14} />
           <span>
@@ -70,8 +73,13 @@ export default function Outline({ sql, engine, cursor, jump, close }) {
   const { items, message } = useMemo(() => inspect(sql, engine), [sql, engine]);
   const [search, find] = useState(null);
   const list = useRef();
-  const current = currentStatement(items, cursor);
-  const active = current?.parts.findLast((part) => part.from <= cursor);
+  const current =
+    (cursor.empty ? null : items.find((item) => item.from === cursor.from)) ??
+    currentStatement(items, cursor.from);
+  const active =
+    current && current.from === cursor.from && current.to === cursor.to
+      ? current
+      : current?.parts.findLast((part) => part.from <= cursor.from);
   useLayoutEffect(() => {
     list.current
       ?.querySelector("[aria-current=true]")
@@ -132,6 +140,7 @@ export default function Outline({ sql, engine, cursor, jump, close }) {
             ? "No matching clauses"
             : "Write SQL to see the outline.")}
       </p>
+      <SideDivider side="outline" close={close} />
     </section>
   );
 }

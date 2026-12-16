@@ -1,0 +1,90 @@
+@media (min-width: 741px) {
+  .app aside,
+  .editor-body .outline {
+    position: relative;
+  }
+  .app aside {
+    min-width: 248px;
+    max-width: max(248px, 100% - 510px);
+  }
+  .editor-body .outline {
+    min-width: 210px;
+    max-width: max(210px, 100% - 260px);
+  }
+}
+@media (max-width: 740px) {
+  .app aside,
+  .editor-body .outline {
+    min-width: min(248px, calc(92vw / var(--scale, 1)));
+    max-width: calc(92vw / var(--scale, 1));
+  }
+}
+.side-divider {
+  position: absolute;
+  z-index: 1;
+  inset-block: 0;
+  width: 10px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+aside > .side-divider {
+  right: -6px;
+}
+.outline > .side-divider {
+  left: -6px;
+}
+.side-divider::after {
+  content: "";
+  position: absolute;
+  inset: calc(50% - 18px) 3px;
+  border-radius: 2px;
+  background: var(--muted);
+}
+.side-divider:is(:hover, :active, :focus-visible)::after {
+  background: var(--blue);
+}
+.side-divider:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+
+main .editor[data-closed="query"],
+main .editor[data-closed="results"] ~ .grid {
+  display: none;
+}
+main .editor[data-closed="results"] {
+  flex: 1;
+}
+.restore-pane {
+  height: 32px;
+  flex: none;
+  border-radius: 0;
+  background: var(--bar);
+  color: var(--blue);
+  font-size: 12px;
+}
+.restore-pane[data-pane="query"] {
+  border-bottom: 1px solid var(--line);
+}
+.restore-pane[data-pane="results"] {
+  border-top: 1px solid var(--line);
+}
+@media (pointer: coarse) {
+  .side-divider {
+    width: 22px;
+  }
+  .side-divider::after {
+    inset-inline: 9px;
+  }
+  aside > .side-divider {
+    right: -12px;
+  }
+  .outline > .side-divider {
+    left: -12px;
+  }
+  main .query-divider {
+    flex-basis: 22px;
+  }
+}

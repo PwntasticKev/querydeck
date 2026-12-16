@@ -23,10 +23,20 @@ enum Action {
         #[serde(default)]
         existing: bool,
         ca: Option<String>,
+        #[serde(default)]
+        ssh: Option<crate::ssh::Request>,
     },
     Test {
         url: String,
         ca: Option<String>,
+        #[serde(default)]
+        ssh: Option<crate::ssh::Request>,
+    },
+    /// Reads an SSH server's host keys so the user can compare fingerprints.
+    /// Nothing is trusted or stored here.
+    SshHostKey {
+        host: String,
+        port: u16,
     },
     Close,
     /// Out of band: never waits behind the connection's queue.
@@ -36,8 +46,26 @@ enum Action {
     },
     Sample,
     Catalog,
+    Transaction,
+    Schemas,
+    UseSchema {
+        name: String,
+    },
+    EndTransaction {
+        commit: bool,
+    },
     Scope,
     Columns {
+        table: String,
+    },
+    TableScript {
+        table: String,
+    },
+    RelationTarget {
+        table: String,
+        view: bool,
+    },
+    Details {
         table: String,
     },
     Page {
@@ -104,7 +132,11 @@ mod tests {
     #[test]
     fn test_is_isolated_from_open_session_and_does_not_create_files() {
         let mut slot = Some(sample().unwrap());
-        let test = |url: String| Action::Test { url, ca: None };
+        let test = |url: String| Action::Test {
+            url,
+            ca: None,
+            ssh: None,
+        };
         let free = Canceller::default();
         let handle = |slot: &mut Option<Database>, action| handle(slot, action, &free, 0);
         let result = handle(&mut slot, test(":memory:".into())).unwrap();
@@ -129,13 +161,13 @@ fn sample() -> Result<Database, String> {
     }
     Ok(db)
 }
-fn test_connection(url: &str, ca: Option<&str>) -> Reply {
+fn test_connection(url: &str, ca: Option<&str>, ssh: Option<crate::ssh::Request>) -> Reply {
     let path = std::path::Path::new(url);
     if path.is_absolute() && !path.exists() {
         return Err("Choose an existing SQLite file to test. Connect creates a new file.".into());
     }
     // Never swap out the user's live session or create a database on a test.
-    let mut probe = Database::open(url, true, ca)?;
+    let mut probe = Database::open(url, true, ca, ssh)?;
     let sql = match &probe {
         Database::Local(_) => "SELECT sqlite_version()",
         Database::Remote(_, _) => "SELECT version()",
@@ -156,17 +188,43 @@ fn handle(slot: &mut Option<Database>, action: Action, cancel: &Canceller, id: u
             *slot = Some(sample()?);
             return Ok(Value::Null);
         }
-        Action::Test { url, ca } => return test_connection(&url, ca.as_deref()),
-        Action::Open { url, existing, ca } => {
-            *slot = Some(Database::open(&url, existing, ca.as_deref())?);
+        Action::Test { url, ca, ssh } => return test_connection(&url, ca.as_deref(), ssh),
+        Action::Open {
+            url,
+            existing,
+            ca,
+            ssh,
+        } => {
+            *slot = Some(Database::open(&url, existing, ca.as_deref(), ssh)?);
             return Ok(Value::Null);
+        }
+        Action::SshHostKey { host, port } => {
+            let programs = crate::ssh::Programs::system();
+            let keys = crate::ssh::scan_host_keys(&programs, host.trim(), port)?;
+            return Ok(json!({ "keys": keys }));
         }
         _ => slot.as_mut().ok_or("Open this connection first.")?,
     };
     Ok(match action {
         Action::Scope => json!(db.scope()?),
         Action::Catalog => db.catalog()?.into_json(),
+        Action::Transaction => json!({"state": db.transaction()?}),
+        Action::Schemas => json!(db.schemas()?),
+        Action::UseSchema { name } => json!({"scope": db.use_schema(&name)?}),
+        Action::EndTransaction { commit } => json!({"state": db.end_transaction(commit)?}),
         Action::Columns { table } => db.columns(&table)?.into_json(),
+        Action::RelationTarget { table, view } => {
+            let (target, fields) = db.page_source(&table)?;
+            if !view {
+                db.verify_mysql_base(&target)?;
+            }
+            if fields.rows.is_empty() || fields.truncated {
+                return Err("Refresh the table list and try again.".into());
+            }
+            json!({"target":target,"fields":fields.rows})
+        }
+        Action::TableScript { table } => json!({"sql": db.table_script(&table)?}),
+        Action::Details { table } => json!(db.details(&table)?),
         Action::Page {
             table,
             offset,

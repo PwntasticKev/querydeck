@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useRef } from "react";
-import { useBackdrop } from "./shared";
+import { useBackdrop, workspaceScale } from "./shared";
 
 export function menuPosition(e) {
   e.preventDefault();
@@ -19,14 +19,24 @@ export function ContextMenu({
     const node = ref.current;
     node.showModal();
     const fit = () => {
+      const scale = workspaceScale(node);
       node.style.left =
-        Math.max(6, Math.min(x, innerWidth - node.offsetWidth - 6)) + "px";
+        Math.max(
+          6,
+          Math.min(x / scale, innerWidth / scale - node.offsetWidth - 6),
+        ) + "px";
       node.style.top =
-        Math.max(6, Math.min(y, innerHeight - node.offsetHeight - 6)) + "px";
+        Math.max(
+          6,
+          Math.min(y / scale, innerHeight / scale - node.offsetHeight - 6),
+        ) + "px";
     };
     fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(node);
     window.addEventListener("resize", fit);
     return () => {
+      observer.disconnect();
       window.removeEventListener("resize", fit);
       node.close();
     };
@@ -51,7 +61,10 @@ export function ContextMenu({
       {...useBackdrop(close)}
       className={"tab-actions " + className}
       aria-label={"Actions for " + name}
-      onCancel={close}
+      onCancel={(event) => {
+        event.preventDefault();
+        close();
+      }}
       onKeyDown={navigate}
     >
       {children}

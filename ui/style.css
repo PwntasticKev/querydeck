@@ -176,13 +176,13 @@ aside {
   background: var(--panel);
   border-right: 1px solid var(--line);
 }
-aside header,
+aside > header,
 .tabs {
   height: 47px;
   flex: none;
   border-bottom: 1px solid var(--line);
 }
-aside header {
+aside > header {
   padding: 0 12px 0 17px;
   font-size: 17px;
   letter-spacing: -0.5px;
@@ -322,7 +322,7 @@ footer {
   color: var(--sub);
   font-size: 12px;
 }
-aside footer {
+aside > footer {
   height: 44px;
   padding: 0 11px;
   font-size: 13px;
@@ -393,10 +393,7 @@ main {
 }
 .editor {
   height: clamp(216px, 33vh, 370px);
-  resize: vertical;
   overflow: hidden;
-  min-height: 105px;
-  max-height: 65vh;
   flex: none;
 }
 .tools {
@@ -463,8 +460,36 @@ kbd {
 .grid {
   flex: 1;
 }
-.editor + .grid {
-  border-top: 1px solid var(--line);
+.query-divider {
+  flex: 0 0 10px;
+  display: grid;
+  place-items: center;
+  cursor: row-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.query-divider::before,
+.query-divider::after {
+  content: "";
+  grid-area: 1 / 1;
+  background: var(--line);
+  height: 1px;
+  width: 100%;
+}
+.query-divider::after {
+  width: 42px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--muted);
+}
+.query-divider:is(:hover, :focus-visible, :active)::before,
+.query-divider:is(:hover, :focus-visible, :active)::after {
+  background: var(--blue);
+}
+.query-divider:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
 }
 .results {
   height: 44px;

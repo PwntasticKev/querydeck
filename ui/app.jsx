@@ -22,6 +22,7 @@ import { createRoot } from "react-dom/client";
 
 import { Updates } from "./Updates";
 import { storedProfiles, windows } from "./engines.mjs";
+import { sshRequest } from "./ssh.mjs";
 import { Editor } from "./Editor";
 import { Sidebar } from "./Sidebar";
 import { Files } from "./Files";
@@ -36,8 +37,18 @@ import { duplicateProfile, editProfile } from "./profiles.mjs";
 import { WorkspaceTabs } from "./WorkspaceTabs";
 import { useWorkspaceKeys, useSidebar } from "./workspace";
 import { useStableHandlers } from "./stable";
+import { useTransactions } from "./Transaction";
+import { disconnectNote } from "./transaction.mjs";
+import { SchemaPicker } from "./SchemaPicker";
 import "./style.css";
 import "./studio.css";
+import { Preferences, usePreferences } from "./Preferences";
+import Settings from "./Settings";
+import "./settings.css";
+
+// QueryDeck supplies its own menus. Keep the event available to those handlers.
+window.addEventListener("contextmenu", (event) => event.preventDefault(), true);
+
 const example = `select
   id, name, email, city,
   status, orders, joined_at
@@ -90,6 +101,23 @@ function publish(value) {
   release = value;
   updateProbe.dispatchEvent(new Event("change"));
 }
+function Workspace({ prefs, style, theme, side, children }) {
+  return (
+    <Preferences.Provider value={prefs}>
+      <div
+        style={style}
+        className={
+          "app " +
+          (windows ? "windows " : "") +
+          (theme === "dimmed" ? "dark dimmed" : theme) +
+          (side ? " expanded" : "")
+        }
+      >
+        {children}
+      </div>
+    </Preferences.Provider>
+  );
+}
 function App({ demo, first }) {
   const updateInfo = useSyncExternalStore(subscribe, () => release);
   const [profiles, setProfiles] = useState(() => [
@@ -102,13 +130,7 @@ function App({ demo, first }) {
   const [emptyDb, setEmptyDb] = useState("sample");
   const active = route.current;
   const select = (id) => navigate((previous) => visit(previous, id));
-  const [theme, setTheme] = useState(() => {
-    const theme = saved("theme", null);
-    if (theme === "light" || theme === "dark") return theme;
-    return matchMedia("(prefers-color-scheme: dark)").matches
-      ? "dark"
-      : "light";
-  });
+  const { prefs, change: configure, theme, style } = usePreferences();
   const { side, toggle, dismiss, overlay } = useSidebar();
   const [dialog, modal] = useState(null),
     [history, record] = useState([]);
@@ -143,6 +165,14 @@ function App({ demo, first }) {
       error(e.message);
     }
   }
+  const transactions = useTransactions({
+    profiles,
+    tabs,
+    setProfiles,
+    modal,
+    error,
+    refresh,
+  });
   async function load(t, offset = 0, jump = false, browse = t.browse) {
     const loading = Symbol();
     change(t.id, { busy: true, error: null, loading });
@@ -225,7 +255,8 @@ function App({ demo, first }) {
       change(t.id, {
         gridView: {
           current: {
-            schema: view === "structure",
+            schema: view === "structure" || view === "edit",
+            edit: view === "edit",
             project: view === "project",
           },
         },
@@ -283,7 +314,9 @@ function App({ demo, first }) {
         // Keep drafts, discard results that belong to the retired session.
         setProfiles((list) =>
           list.map((p) =>
-            p.id === db ? { ...p, retired: true, tables: undefined } : p,
+            p.id === db
+              ? { ...p, retired: true, tables: undefined, transaction: null }
+              : p,
           ),
         );
         setTabs((list) =>
@@ -305,6 +338,7 @@ function App({ demo, first }) {
       }
       if (e.queued) return;
     }
+    await transactions.track(db);
     if (!plan && reviewReason(sql)) await refresh(db);
   }
   async function cancelQuery() {
@@ -335,15 +369,22 @@ function App({ demo, first }) {
         "Keep the original connection details for these drafts. Use a new connection for a different destination.",
       );
   }
-  async function connect(p, url) {
+  async function connect(p, url, secret) {
     guardDrafts(p);
     const id = p.id || "db-" + Date.now();
     try {
-      await call("open", { db: id, url, existing: !!p.id, ca: p.ca });
+      await call("open", {
+        db: id,
+        url,
+        existing: !!p.id,
+        ca: p.ca,
+        ssh: sshRequest(p.ssh, secret),
+      });
       const next = {
         ...p,
         id,
         retired: false,
+        transaction: null,
         scope: await sessionScope({ ...p, id }),
         tables: await catalog(id),
       };
@@ -427,7 +468,8 @@ function App({ demo, first }) {
       message:
         "Disconnect from " +
         p.name +
-        "? Open tabs for this connection will close and unsaved SQL will be lost.",
+        "? Open tabs for this connection will close and unsaved SQL will be lost." +
+        disconnectNote(p.transaction),
       label: "Disconnect",
       action: async () => {
         try {
@@ -440,7 +482,9 @@ function App({ demo, first }) {
         setTabs((prev) => prev.filter((t) => t.db !== p.id));
         setProfiles((list) =>
           list.map((x) =>
-            x.id === p.id ? { ...x, retired: false, tables: undefined } : x,
+            x.id === p.id
+              ? { ...x, retired: false, tables: undefined, transaction: null }
+              : x,
           ),
         );
       },
@@ -482,7 +526,16 @@ function App({ demo, first }) {
       requestAnimationFrame(focus);
     }
   }
+  function settings(page = "Appearance") {
+    if (overlay) dismiss();
+    modal({ settings: page });
+  }
   useWorkspaceKeys({
+    keys: prefs.keys,
+    settings,
+    zoomIn: () => configure({ zoom: Math.min(140, prefs.zoom + 10) }),
+    zoomOut: () => configure({ zoom: Math.max(80, prefs.zoom - 10) }),
+    zoomReset: () => configure({ zoom: 100 }),
     findTable,
     add: () => add(),
     showTabs,
@@ -503,10 +556,9 @@ function App({ demo, first }) {
   const sidebar = useStableHandlers({
     choose,
     lastTitle: (db) => resume(route, tabs, db)?.title,
+    settings,
     toggleTheme() {
-      const next = theme === "dark" ? "light" : "dark";
-      setTheme(next);
-      save("theme", next);
+      configure({ theme: theme === "light" ? "dark" : "light" });
     },
     collapse: dismiss,
     add,
@@ -517,6 +569,7 @@ function App({ demo, first }) {
     disconnect,
     error,
     reconnect: (initial) => modal({ connect: true, initial }),
+    switchSchema: (p) => modal({ schemas: p.id }),
     edit: (initial) => modal({ connect: true, initial, editing: true }),
     duplicate(p) {
       try {
@@ -538,11 +591,7 @@ function App({ demo, first }) {
           }),
   });
   return (
-    <div
-      className={
-        "app " + (windows ? "windows " : "") + theme + (side ? " expanded" : "")
-      }
-    >
+    <Workspace prefs={prefs} style={style} theme={theme} side={side}>
       {side && (
         <>
           <div className="veil" onClick={dismiss} />
@@ -550,7 +599,7 @@ function App({ demo, first }) {
             profile={profile}
             available={updateInfo.version}
             profiles={profiles}
-            theme={theme}
+            theme={theme === "dimmed" ? "dark" : theme}
             activeDb={profile.id}
             activeTable={tab?.table}
             {...sidebar}
@@ -598,6 +647,7 @@ function App({ demo, first }) {
                 onChange={(sql) => change(tab.id, { sql })}
                 onHistory={showHistory}
                 onError={error}
+                onEndTransaction={(commit) => transactions.end(tab.db, commit)}
               />
             )}
             <Grid
@@ -690,6 +740,19 @@ function App({ demo, first }) {
           onClose={() => modal(null)}
         />
       )}
+      {dialog?.schemas && (
+        <SchemaPicker
+          profile={profiles.find((p) => p.id === dialog.schemas)}
+          tabs={tabs}
+          close={() => modal(null)}
+          switched={async (db) => {
+            // Table tabs named relations in the previous schema.
+            if (tab?.db === db && tab.table) open(db);
+            setTabs((prev) => prev.filter((t) => t.db !== db || !t.table));
+            await refresh(db);
+          }}
+        />
+      )}
       {dialog?.list && (
         <OpenTabs
           {...{ tabs, tab, profiles, switchTo }}
@@ -735,7 +798,14 @@ function App({ demo, first }) {
           </footer>
         </Modal>
       )}
-    </div>
+      {dialog?.settings && (
+        <Settings
+          initial={dialog.settings}
+          change={configure}
+          close={() => modal(null)}
+        />
+      )}
+    </Workspace>
   );
 }
 const root = createRoot(document.getElementById("root"));

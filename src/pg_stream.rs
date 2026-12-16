@@ -21,9 +21,17 @@ pub struct PgSession {
     runtime: Runtime,
     driver: Option<Driver>,
     client: Option<Client>,
+    // Declared last so it outlives the Terminate message sent on drop.
+    _tunnel: Option<crate::ssh::Tunnel>,
 }
 
+pub(crate) const IN_FAILED_TRANSACTION: &str =
+    "current transaction is aborted, commands ignored until end of transaction block";
+
 fn pg_error(e: Error) -> String {
+    if e.code() == Some(&tokio_postgres::error::SqlState::IN_FAILED_SQL_TRANSACTION) {
+        return IN_FAILED_TRANSACTION.into();
+    }
     if e.code() == Some(&tokio_postgres::error::SqlState::QUERY_CANCELED)
         && e.as_db_error()
             .is_some_and(|e| e.message() == "canceling statement due to user request")
@@ -36,19 +44,28 @@ fn pg_error(e: Error) -> String {
 }
 
 impl PgSession {
-    pub fn connect(config: &Config, tls: TlsConnector) -> Result<Self, String> {
+    pub fn connect(
+        config: &Config,
+        tls: TlsConnector,
+        mut tunnel: Option<crate::ssh::Tunnel>,
+    ) -> Result<Self, String> {
         let runtime = Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(|e| format!("Cannot start the PostgreSQL driver. {e}"))?;
         let (client, connection) = runtime
             .block_on(config.connect(MakeTlsConnector::new(tls.clone())))
-            .map_err(pg_error)?;
+            .map_err(|e| match tunnel.as_mut() {
+                Some(tunnel) => tunnel.diagnose(pg_error(e)),
+                None => pg_error(e),
+            })?;
         Ok(Self {
+            // Cancellation reaches the server through the same tunnel.
             control: crate::remote_cancel::Control::Pg(client.cancel_token(), tls),
             runtime,
             driver: Some(Box::pin(connection)),
             client: Some(client),
+            _tunnel: tunnel,
         })
     }
 

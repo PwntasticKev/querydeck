@@ -1,9 +1,44 @@
 const assert = require("node:assert/strict");
 
+exports.split = async ({ page, snap }) => {
+  const divider = page.getByRole("separator", {
+    name: "Resize query and results",
+  });
+  const height = async (selector) =>
+    (await page.locator(selector).boundingBox()).height;
+  const editor = await height(".editor");
+  const results = await height(".grid");
+  const box = await divider.boundingBox();
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 100, { steps: 5 });
+  await page.mouse.up();
+  const enlarged = await height(".editor");
+  assert.ok(enlarged > editor + 80);
+  assert.ok((await height(".grid")) < results - 80);
+  await snap("larger-query");
+  await divider.press("ArrowUp");
+  assert.ok((await height(".editor")) < enlarged);
+  await divider.dblclick();
+  assert.ok(Math.abs((await height(".editor")) - editor) < 2);
+};
+
 exports.editor = async ({ page, btn, snap, mod }) => {
   const editor = page.locator(".cm-content");
   const newTab = page.locator('.tabs [aria-label="New query"]');
   await newTab.click();
+  await editor.fill("select 111;select 333;");
+  await btn("SQL outline").click();
+  await page.locator(".clause").getByText("333", { exact: true }).click();
+  assert.equal(
+    await page.locator(".cm-outline-section").innerText(),
+    "select 333;",
+  );
+  await page.keyboard.press(mod + "+Shift+Enter");
+  await page.locator("tbody").getByText("333").waitFor();
+  await btn("Close outline").click();
   await editor.fill(
     "select 111 as first_value;\nselect 222 as selected_value;",
   );

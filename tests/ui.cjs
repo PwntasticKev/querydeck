@@ -63,6 +63,13 @@ async function main() {
           id,
         );
       }
+      if (op === "savescript") {
+        assert.match(
+          JSON.parse(raw).sql,
+          /CREATE TABLE orders[\s\S]+INSERT INTO/,
+        );
+        return page.evaluate((id) => window.receive({ id, data: null }), id);
+      }
       if (op === "exporttable") {
         assert.equal(JSON.parse(raw).destination, undefined);
         return page.evaluate((id) => window.receive({ id, data: null }), id);
@@ -128,6 +135,9 @@ async function main() {
     const name = page.getByText("Olivia Bennett", { exact: true });
     await name.waitFor();
     assert.deepEqual(operations, boot);
+    await require("./workspace.cjs").split({ page, snap });
+    await require("./panes.cjs")({ page, btn, snap });
+    await require("./relation-menu.cjs")({ page, btn, snap, operations });
     await require("./workspace.cjs").editor({
       page,
       btn,
@@ -173,7 +183,20 @@ async function main() {
     assert.deepEqual(windowActions, ["dragWindow", "zoomWindow"]);
     await snap("light");
     await btn("SQL outline").click();
+    const highlighted = page.locator(".cm-outline-section");
+    await btn("Select statement at line 1").click();
+    assert.equal(
+      await btn("Select statement at line 1").getAttribute("aria-current"),
+      "true",
+    );
+    assert.equal(await highlighted.count(), 7);
     await page.locator(".outline .clause").filter({ hasText: "Where" }).click();
+    assert.equal(await highlighted.count(), 1);
+    assert.match(await highlighted.innerText(), /where joined_at/);
+    await page
+      .locator('.clause[aria-current="true"]')
+      .filter({ hasText: "Where" })
+      .waitFor();
     await snap("outline-light");
     await page.keyboard.press("ArrowUp");
     await page
@@ -227,6 +250,7 @@ async function main() {
     await btn("Switch theme").click();
     await snap("dark");
     await btn("SQL outline").click();
+    await page.locator(".outline .clause").first().click();
     await snap("outline-dark");
     await btn("Close outline").click();
     await btn("customers").click();
@@ -561,9 +585,11 @@ async function main() {
     await editor.fill("SELECT id FROM customers");
     await btn("Format SQL").click();
     assert.match(await editor.innerText(), /select\s+id\s+from\s+customers/);
-    await editor.fill("select customers");
-    await page.keyboard.press("End");
-    await page.keyboard.type(".");
+    // Type it like a user: fill() swaps the editor's DOM in one step, and a
+    // key pressed right after can merge into that edit, which never opens
+    // completion.
+    await editor.fill("");
+    await page.keyboard.type("select customers.");
     await page
       .locator(".cm-tooltip-autocomplete")
       .getByText("memo", { exact: true })
@@ -613,6 +639,13 @@ async function main() {
     );
     await page.keyboard.press(nativeWindows ? "Control+Enter" : "Meta+Enter");
     await page.getByText("Olivia Stone", { exact: true }).waitFor();
+    await require("./relation-menu.cjs").drafts({
+      page,
+      btn,
+      snap,
+      operations,
+    });
+    await btn("Query 1").click();
     await btn("Close Query 1").click();
     await btn("Discard draft").waitFor();
     await btn("Cancel").click();
@@ -625,6 +658,8 @@ async function main() {
     await snap("outline-mobile");
     await clause("From customers").click();
     assert.equal(await page.locator(".outline").count(), 0);
+    await snap("mobile-highlight");
+    await require("./panes.cjs").touch({ page, btn });
     await btn("Show sidebar").click();
     await snap("mobile-sidebar");
     assert.equal(

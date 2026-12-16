@@ -1,3 +1,4 @@
+import { chord, commandFor } from "./preferences.mjs";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useStableHandlers } from "./stable";
 
@@ -32,21 +33,15 @@ export function useSidebar() {
 export function useWorkspaceKeys({
   overlay,
   dismiss,
-  openTab,
-  closeTab,
+  keys,
   activate,
-  cancel,
-  history,
-  showTabs,
-  findTable,
-  add,
+  ...actions
 }) {
   const { handle } = useStableHandlers({
     handle(event) {
       if (
         event.defaultPrevented ||
         event.isComposing ||
-        event.repeat ||
         !(
           event.metaKey ||
           event.ctrlKey ||
@@ -55,51 +50,37 @@ export function useWorkspaceKeys({
         document.querySelector("dialog[open],.cell-input")
       )
         return;
-      if (event.shiftKey && !event.altKey && (event.metaKey || event.ctrlKey)) {
-        const shortcut = { f: findTable, n: add }[event.key.toLowerCase()];
-        if (shortcut) {
-          event.preventDefault();
-          shortcut();
-          return;
-        }
-      }
-      if (overlay) {
+      const id = commandFor(keys, event);
+      if (overlay && !["findTable", "add", "settings"].includes(id)) {
         if (event.key === "Escape") {
           event.preventDefault();
           dismiss();
         }
         return;
       }
-      if (event.shiftKey && !event.altKey && event.key.toLowerCase() === "o") {
-        event.preventDefault();
-        showTabs();
-        return;
-      }
-      if (event.shiftKey && !event.altKey && event.key.toLowerCase() === "h") {
-        event.preventDefault();
-        history();
-        return;
-      }
-      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey)
-        return;
-      const key = event.key.toLowerCase();
-      const action =
-        key === "t"
-          ? openTab
-          : key === "w"
-            ? closeTab
-            : key === "."
-              ? cancel
-              : /^[1-9]$/.test(key)
-                ? () => activate(Number(key) - 1)
-                : null;
+      const key = chord(event);
+      const action = /^[1-9]$/.test(key)
+        ? () => activate(Number(key) - 1)
+        : actions[id];
       if (!action) return;
       event.preventDefault();
-      action();
+      event.stopPropagation();
+      if (!event.repeat) action();
     },
   });
   useLayoutEffect(() => {
-    document.addEventListener("keydown", handle);
-    return () => document.removeEventListener("keydown", handle);
+    // The editor may consume custom chords. Let local fields handle Escape first.
+    const capture = (event) => {
+      if (event.key !== "Escape") handle(event);
+    };
+    const bubble = (event) => {
+      if (event.key === "Escape") handle(event);
+    };
+    document.addEventListener("keydown", capture, true);
+    document.addEventListener("keydown", bubble);
+    return () => {
+      document.removeEventListener("keydown", capture, true);
+      document.removeEventListener("keydown", bubble);
+    };
   }, [handle]);
 }

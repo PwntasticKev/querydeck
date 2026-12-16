@@ -1,0 +1,35 @@
+.app dialog.relation-menu {
+  width: min(246px, calc(100vw / var(--scale, 1) - 12px));
+  max-height: calc(100dvh / var(--scale, 1) - 12px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.app .relation-menu small {
+  margin: 0;
+  padding: 6px 9px;
+  font-size: 12px;
+}
+.app .relation-menu button {
+  height: 31px;
+  padding: 5px 9px;
+  margin: 0;
+}
+.relation-menu .table-danger :is(button, svg) {
+  color: var(--bad);
+}
+.relation-menu .error {
+  margin: 0;
+  padding: 6px 9px;
+  white-space: normal;
+}
+.relation-preview input[type="file"] {
+  width: 100%;
+  margin-top: 12px;
+}
+.relation-preview p {
+  padding: 0;
+}
+.relation button .lucide-pin {
+  color: var(--blue);
+  margin-left: auto;
+}

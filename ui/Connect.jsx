@@ -1,13 +1,5 @@
-import React, { useState } from "react";
-import {
-  CheckCircle2,
-  Cloud,
-  FolderOpen,
-  Info,
-  Plug,
-  ShieldCheck,
-  X,
-} from "lucide-react";
+import React, { useRef, useState } from "react";
+import { CheckCircle2, Cloud, Info, Plug, ShieldCheck, X } from "lucide-react";
 import { EngineLogo } from "./Brand";
 import { Icon, useBackdrop } from "./shared";
 import {
@@ -17,7 +9,14 @@ import {
   local,
   testConnection,
 } from "./engines.mjs";
+import { FileLine } from "./FileLine";
+import { HostKeyTrust, SshFields } from "./SshFields";
+import { scanHostKeys, sshHost, unknownHostKey } from "./ssh.mjs";
 import "./connect.css";
+
+// Normalized like the stored profile, so "::1" and "[::1]" are one host.
+const target = (host, port) =>
+  `${sshHost(String(host ?? "")) ?? ""}:${Number(port)}`;
 
 function showDialog(node) {
   if (node && !node.open) node.showModal();
@@ -57,39 +56,6 @@ function EngineSelector({ provider, select, disabled }) {
         </select>
       </div>
     </>
-  );
-}
-
-function FileLine({ name, label, placeholder, initial, pick, onError, clear }) {
-  const [value, set] = useState(initial ?? "");
-  async function browse() {
-    clear();
-    try {
-      const { data } = await pick("pick");
-      if (data) set(data);
-    } catch (e) {
-      onError(e.message);
-    }
-  }
-  return (
-    <div>
-      <label htmlFor={"connect-" + name}>{label}</label>
-      <div className="file-line">
-        <input
-          id={"connect-" + name}
-          required={name === "path"}
-          name={name}
-          value={value}
-          onChange={(e) => set(e.target.value)}
-          placeholder={placeholder}
-        />
-        <Icon
-          label={name === "ca" ? "Choose certificate" : "Choose file"}
-          glyph={FolderOpen}
-          onClick={browse}
-        />
-      </div>
-    </div>
   );
 }
 
@@ -149,7 +115,7 @@ function SQLiteFields({ initial, ...picker }) {
   );
 }
 
-function ServerFields({ provider, initial, rds, ...picker }) {
+function ServerFields({ provider, initial, rds, tunnel, ...picker }) {
   const [host, setHost] = useState(initial?.host ?? (rds ? "" : "localhost"));
   const [tls, setTls] = useState(initial?.tls ?? true);
   const required = rds || !local(host);
@@ -235,14 +201,21 @@ function ServerFields({ provider, initial, rds, ...picker }) {
       {rds && (
         <small>
           Use the AWS endpoint hostname. Choose the RDS CA bundle in PEM format
-          if needed. Private endpoints require network access from this Mac.
+          if needed. For a private endpoint, connect through an SSH server in
+          the same network.
         </small>
       )}
+      <SshFields
+        initial={initial?.ssh}
+        {...tunnel}
+        mysqlTls={provider.engine === "MySQL" && (required || tls)}
+        picker={picker}
+      />
     </>
   );
 }
 
-function Details({ provider, initial, rds, setRds, picker }) {
+function Details({ provider, initial, rds, setRds, picker, tunnel }) {
   const file = provider.engine === "SQLite";
   const same = initial && Boolean(initial.rds) === rds ? initial : null;
   return (
@@ -289,6 +262,7 @@ function Details({ provider, initial, rds, setRds, picker }) {
           provider={provider}
           initial={same}
           rds={rds}
+          tunnel={tunnel}
           {...picker}
         />
       )}
@@ -310,32 +284,62 @@ export default function Connect({ initial, onClose, onConnect, onSave, call }) {
   const [busy, wait] = useState("");
   const [error, fail] = useState("");
   const [status, report] = useState("");
+  // The confirmed host key belongs to one SSH host and port.
+  const [pin, setPin] = useState(() => ({
+    key: initial?.ssh?.hostKey ?? "",
+    target: initial?.ssh ? target(initial.ssh.host, initial.ssh.port) : "",
+  }));
+  const [trust, setTrust] = useState(null);
+  const form = useRef(null);
   function clear() {
     report("");
     fail("");
+    setTrust(null);
   }
   function select(next) {
     clear();
     choose(next);
     cloud(Boolean(next.aurora));
   }
-  async function submit(event) {
-    event.preventDefault();
-    if (busy) return;
-    const test = event.nativeEvent.submitter?.value === "test";
-    const fields = new FormData(event.currentTarget);
+  async function run(action, hostKey = pin) {
+    const fields = new FormData(form.current);
     clear();
-    wait(test ? "test" : editing ? "save" : "open");
+    wait(action);
+    let config;
     try {
-      const config = connection(fields, provider, initial?.id, rds);
-      if (test) report(await testConnection(call, config));
-      else if (editing) await onSave(config.profile);
-      else await onConnect(config.profile, config.url);
+      const current = target(fields.get("sshHost"), fields.get("sshPort"));
+      fields.set("sshHostKey", hostKey.target === current ? hostKey.key : "");
+      config = connection(fields, provider, initial?.id, rds);
+      if (action === "test") report(await testConnection(call, config));
+      else if (action === "save") await onSave(config.profile);
+      else await onConnect(config.profile, config.url, config.secret);
     } catch (e) {
-      fail(e.message ?? String(e));
+      const ssh = config?.profile.ssh;
+      if (action !== "save" && ssh && unknownHostKey(e)) {
+        try {
+          const [key] = await scanHostKeys(call, ssh);
+          setTrust({ key, action, host: ssh.host, port: ssh.port });
+        } catch (scan) {
+          fail(scan.message ?? String(scan));
+        }
+      } else fail(e.message ?? String(e));
     } finally {
       wait("");
     }
+  }
+  function submit(event) {
+    event.preventDefault();
+    if (busy) return;
+    const test = event.nativeEvent.submitter?.value === "test";
+    run(test ? "test" : editing ? "save" : "open");
+  }
+  function trustKey() {
+    const next = {
+      key: `${trust.key.type} ${trust.key.key}`,
+      target: target(trust.host, trust.port),
+    };
+    setPin(next);
+    run(trust.action, next);
   }
   return (
     <dialog
@@ -350,7 +354,7 @@ export default function Connect({ initial, onClose, onConnect, onSave, call }) {
         if (!busy) onClose();
       }}
     >
-      <form onSubmit={submit} autoComplete="off" onChange={clear}>
+      <form ref={form} onSubmit={submit} autoComplete="off" onChange={clear}>
         <header>
           <span id="connect-title">
             {editing
@@ -377,6 +381,13 @@ export default function Connect({ initial, onClose, onConnect, onSave, call }) {
               cloud(value);
             }}
             picker={{ pick: call, onError: fail, clear }}
+            tunnel={{
+              hostKey: pin.key,
+              forget: () => {
+                clear();
+                setPin({ key: "", target: "" });
+              },
+            }}
           />
         </fieldset>
         {editing && (
@@ -384,6 +395,14 @@ export default function Connect({ initial, onClose, onConnect, onSave, call }) {
             <Info size={15} aria-hidden="true" />
             Changes are saved without connecting. Passwords are never saved.
           </p>
+        )}
+        {trust && (
+          <HostKeyTrust
+            trust={trust}
+            busy={!!busy}
+            onTrust={trustKey}
+            onCancel={clear}
+          />
         )}
         {error && (
           <div className="error" role="alert">
