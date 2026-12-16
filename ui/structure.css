@@ -1,4 +1,12 @@
+/* The column grid above can be wider than the pane. Keep the details in
+   view and let each table scroll on its own. */
+.scroll:has(.structure-details) {
+  container-type: inline-size;
+}
 .structure-details {
+  position: sticky;
+  left: 0;
+  width: min(1100px, 100cqw);
   padding: 6px 14px 24px;
   display: grid;
   gap: 18px;
@@ -28,6 +36,9 @@
 .structure-details small {
   display: block;
   margin-bottom: 8px;
+}
+.structure-table {
+  overflow-x: auto;
 }
 .structure-details table {
   border: 1px solid var(--hair);

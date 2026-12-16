@@ -128,6 +128,23 @@ exports.check = async ({
   await btn("Switch schema").click();
   await dialog.getByText(/goes first in search_path/).waitFor();
   await snap("schema-picker");
+  await btn("Close").last().click();
+  await btn("Switch theme").click();
+  await btn("Switch schema").click();
+  await dialog.getByText(/goes first in search_path/).waitFor();
+  await snap("schema-picker-dark");
+  await btn("Close").last().click();
+  await btn("Switch theme").click();
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  // The sidebar collapses once the narrow layout applies.
+  await btn("Show sidebar").click();
+  await btn("Switch schema").click();
+  await dialog.getByText(/goes first in search_path/).waitFor();
+  await snap("schema-picker-mobile");
+  await btn("Close").last().click();
+  await page.setViewportSize(size);
+  await btn("Switch schema").click();
   await dialog.getByRole("listitem").filter({ hasText: "reports" }).click();
   await active.getByText(/search_path = reports, public/).waitFor();
   await page.locator('aside [title="daily"]').waitFor();

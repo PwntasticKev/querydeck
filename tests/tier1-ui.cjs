@@ -206,6 +206,44 @@ async function structure(page) {
   console.log("Structure details passed");
 }
 
+// Captures the new screens in another theme or width. Assertions live in
+// the journeys above; this pass only checks that each screen renders.
+async function gallery(page, suffix) {
+  const { btn, runSql, snap } = helpers(page);
+  const narrow = suffix === "mobile";
+  await runSql(
+    "begin; update customers set city = 'Gallery' where id = 2; select id, name, city from customers order by id limit 5",
+  );
+  await page.locator(".transaction").waitFor();
+  await snap("transaction-open-" + suffix);
+  await page
+    .locator("tbody td")
+    .getByText("Olivia Bennett", { exact: true })
+    .click({ button: "right" });
+  await btn("View value").waitFor();
+  await snap("cell-menu-" + suffix);
+  await page.keyboard.press("Escape");
+  await runSql(
+    `select '{"customer":{"id":1,"tags":["vip",null]}}' as payload`,
+    false,
+  );
+  await page.locator("tbody td").nth(1).click({ button: "right" });
+  await btn("View value").click();
+  await page.getByLabel("Value of payload").waitFor();
+  await snap("value-viewer-" + suffix);
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Close", exact: true })
+    .first()
+    .click();
+  if (narrow) await btn("Show sidebar").click();
+  await page.locator('aside [title="order_items"]').click({ button: "right" });
+  await btn("Open structure").click();
+  await page.getByRole("region", { name: "DDL" }).locator("pre").waitFor();
+  await page.getByRole("region", { name: "Indexes" }).scrollIntoViewIfNeeded();
+  await snap("structure-details-" + suffix);
+}
+
 async function main() {
   fs.mkdirSync("screenshots", { recursive: true });
   const browser = await chromium.launch({
@@ -220,6 +258,20 @@ async function main() {
     await copying(page);
     await structure(page);
     assert.deepEqual(errors, []);
+    await page.close();
+    for (const [suffix, options] of [
+      ["dark", { viewport: { width: 1380, height: 860 }, colorScheme: "dark" }],
+      [
+        "mobile",
+        { viewport: { width: 390, height: 844 }, colorScheme: "light" },
+      ],
+    ]) {
+      const run = await launch(browser, options);
+      await gallery(run.page, suffix);
+      assert.deepEqual(run.errors, []);
+      await run.page.close();
+    }
+    console.log("Dark and 390px captures passed");
   } finally {
     await browser.close();
   }

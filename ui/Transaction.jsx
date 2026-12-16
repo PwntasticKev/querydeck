@@ -66,7 +66,11 @@ export function TransactionState({ state, busy, onEnd }) {
   if (!visibleState(state)) return null;
   const failed = state === "failed";
   return (
-    <span className={"transaction " + state} role="status">
+    <span
+      className={"transaction " + state}
+      role="status"
+      title={failed ? "Transaction failed" : "Transaction open"}
+    >
       {failed ? <CircleAlert size={14} /> : <CircleDot size={14} />}
       <span className="wide">
         {failed ? "Transaction failed" : "Transaction open"}
@@ -75,21 +79,23 @@ export function TransactionState({ state, busy, onEnd }) {
         <button
           type="button"
           disabled={busy}
+          aria-label="Commit"
           title="Commit the transaction shared by this connection's tabs"
           onClick={() => onEnd(true)}
         >
           <Check size={14} />
-          Commit
+          <span className="wide">Commit</span>
         </button>
       )}
       <button
         type="button"
         disabled={busy}
+        aria-label="Roll back"
         title="Roll back the transaction shared by this connection's tabs"
         onClick={() => onEnd(false)}
       >
         <Undo2 size={14} />
-        Roll back
+        <span className="wide">Roll back</span>
       </button>
     </span>
   );
