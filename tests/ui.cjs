@@ -578,6 +578,21 @@ async function main() {
         console.error("Completion tooltip:", await tooltip.allInnerTexts());
         console.error("Console warnings:", warnings);
         console.error("Last operations:", operations.slice(-12));
+        console.error(
+          "Catalog and column operations:",
+          operations
+            .map((o, i) => [i, ...o])
+            .filter(([, op]) => ["catalog", "columns", "open"].includes(op)),
+          "of",
+          operations.length,
+        );
+        await page.keyboard.press("Control+Space");
+        await page.waitForTimeout(1500);
+        console.error(
+          "After explicit completion:",
+          await tooltip.allInnerTexts(),
+          operations.slice(-3),
+        );
         throw error;
       });
     await snap("completion");
