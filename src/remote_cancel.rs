@@ -30,7 +30,7 @@ pub struct MysqlSession {
     pub control: Control,
 }
 impl MysqlSession {
-    pub fn connect(builder: OptsBuilder) -> crate::Result<Self> {
+    pub fn try_connect(builder: OptsBuilder) -> Result<Self, mysql::Error> {
         // Correlation marker, not an authentication token. A connection id
         // alone is ambiguous across restarts, proxies and different servers.
         let marker = format!(
@@ -39,8 +39,7 @@ impl MysqlSession {
             RandomState::new().hash_one(1)
         );
         let attrs = HashMap::from([("querydeck_session", marker.clone())]);
-        let conn =
-            Conn::new(builder.clone().connect_attrs(Some(attrs))).map_err(|e| e.to_string())?;
+        let conn = Conn::new(builder.clone().connect_attrs(Some(attrs)))?;
         let opts = builder
             .read_timeout(Some(WAIT))
             .write_timeout(Some(WAIT))

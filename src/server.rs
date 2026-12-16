@@ -12,7 +12,7 @@ use url::Url;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_BUNDLE_BYTES: u64 = 4 * 1024 * 1024;
-const LOCAL_ONLY: &str = "Disabling TLS is only supported on localhost.";
+pub(crate) const LOCAL_ONLY: &str = "Disabling TLS is only supported on localhost.";
 const CONFLICT: &str = "No change saved. Refresh the row and check its current value.";
 
 pub enum Server {
@@ -158,7 +158,7 @@ fn connect_pg(url: &str, ca: Option<&str>) -> Result<PgSession, String> {
         builder.add_root_certificate(cert);
     }
     let tls = builder.build().map_err(|e| e.to_string())?;
-    PgSession::connect(&config, tls)
+    PgSession::connect(&config, tls).map_err(crate::diagnose::explain)
 }
 
 fn connect_mysql(mut url: Url, ca: Option<&str>) -> Result<MysqlSession, String> {
@@ -183,11 +183,12 @@ fn connect_mysql(mut url: Url, ca: Option<&str>) -> Result<MysqlSession, String>
     // all the PEM roots itself when negotiating the TLS connection.
     load_roots(ca, tls)?;
     let ssl = tls.then(|| SslOpts::default().with_root_cert_path(ca.map(std::path::PathBuf::from)));
+    let (host, port) = (opts.get_ip_or_hostname().into_owned(), opts.get_tcp_port());
     let builder = OptsBuilder::from_opts(opts)
         .prefer_socket(false)
         .tcp_connect_timeout(Some(TIMEOUT))
         .ssl_opts(ssl);
-    MysqlSession::connect(builder)
+    crate::mysql_reach::connect(builder, &host, port, !tls, TIMEOUT)
 }
 
 // Rows past the cap are dropped as they arrive instead of being collected
