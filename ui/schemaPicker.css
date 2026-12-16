@@ -2,6 +2,8 @@
   color: var(--sub);
 }
 .schema-list {
+  list-style: none;
+  padding: 0;
   display: grid;
   gap: 2px;
   max-height: 46vh;

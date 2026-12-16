@@ -148,6 +148,7 @@ function App({ demo, first }) {
   }
   const transactions = useTransactions({
     profiles,
+    tabs,
     setProfiles,
     modal,
     error,

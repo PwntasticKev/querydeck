@@ -17,7 +17,9 @@ pub enum Transaction {
     Unknown,
 }
 
-const PG_ABORTED: &str = "current transaction is aborted";
+// pg_error reports SQLSTATE 25P02 with this fixed text whatever the server's
+// message language.
+const PG_ABORTED: &str = crate::pg_stream::IN_FAILED_TRANSACTION;
 
 // In PostgreSQL, statement_timestamp() equals now() only during the first
 // statement of a transaction, so a separate probe differs from now() exactly
@@ -27,9 +29,19 @@ const PG_PROBE: &str = "SELECT now() <> statement_timestamp()";
 // A session with autocommit off is always inside a transaction. Otherwise a
 // transaction holds its table metadata locks until it ends, while autocommit
 // statements release theirs, including this probe's own. Unlike
-// information_schema.innodb_trx, this view is not cached between reads.
-const MYSQL_PROBE: &str = "SELECT @@autocommit, (SELECT count(*) FROM performance_schema.metadata_locks WHERE owner_thread_id = (SELECT thread_id FROM performance_schema.threads WHERE processlist_id = connection_id()) AND lock_duration = 'TRANSACTION' AND object_type = 'TABLE' AND object_schema NOT IN ('performance_schema', 'information_schema', 'mysql', 'sys'))";
-// MariaDB reports the state directly. Its performance schema is off by default.
+// information_schema.innodb_trx, this view is not cached between reads. The
+// middle column says whether the lock instrument is on and this session is
+// visible: MariaDB and MySQL 5.7 ship with it off and would otherwise report
+// an empty, misleading lock list.
+const MYSQL_PROBE: &str = "SELECT @@autocommit,
+  @@performance_schema = 1
+    AND (SELECT enabled FROM performance_schema.setup_instruments WHERE name = 'wait/lock/metadata/sql/mdl') = 'YES'
+    AND EXISTS (SELECT 1 FROM performance_schema.threads WHERE processlist_id = connection_id()),
+  (SELECT count(*) FROM performance_schema.metadata_locks
+   WHERE owner_thread_id = (SELECT thread_id FROM performance_schema.threads WHERE processlist_id = connection_id())
+   AND lock_duration = 'TRANSACTION' AND object_type = 'TABLE'
+   AND object_schema NOT IN ('performance_schema', 'information_schema', 'mysql', 'sys'))";
+// MariaDB reports the state directly. MySQL rejects the variable.
 const MARIADB_PROBE: &str = "SELECT @@autocommit, @@in_transaction";
 const MYSQL_AUTOCOMMIT: &str = "SELECT @@autocommit";
 
@@ -51,11 +63,15 @@ impl Database {
                 Err(e) => Err(e),
             },
             Self::Remote(_, true) => {
-                for probe in [MYSQL_PROBE, MARIADB_PROBE] {
-                    if let Ok(grid) = self.query(probe) {
-                        let row = grid.rows.first().ok_or("No transaction state")?;
-                        return Ok(mysql_state(row[0].as_deref(), row[1].as_deref()));
+                if let Ok(grid) = self.query(MYSQL_PROBE) {
+                    let row = grid.rows.first().ok_or("No transaction state")?;
+                    if row[1].as_deref() == Some("1") {
+                        return Ok(mysql_state(row[0].as_deref(), row[2].as_deref()));
                     }
+                }
+                if let Ok(grid) = self.query(MARIADB_PROBE) {
+                    let row = grid.rows.first().ok_or("No transaction state")?;
+                    return Ok(mysql_state(row[0].as_deref(), row[1].as_deref()));
                 }
                 // Without performance schema access only autocommit is visible.
                 let grid = self.query(MYSQL_AUTOCOMMIT)?;

@@ -1,6 +1,6 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { CircleDot, CircleAlert, Check, Undo2 } from "lucide-react";
-import { call } from "./ipc";
+import { call, writes } from "./ipc";
 import { endMessage, normalizeState, visibleState } from "./transaction.mjs";
 import "./transaction.css";
 
@@ -16,6 +16,7 @@ export async function probeTransaction(db) {
 
 export function useTransactions({
   profiles,
+  tabs,
   setProfiles,
   modal,
   error,
@@ -29,9 +30,20 @@ export function useTransactions({
   async function track(db) {
     store(db, await probeTransaction(db));
   }
+  useEffect(() => {
+    const written = (e) => track(e.detail);
+    writes.addEventListener("write", written);
+    return () => writes.removeEventListener("write", written);
+  }, []);
   function end(db, commit) {
     const p = profiles.find((x) => x.id === db);
     if (!p) return;
+    // A queued COMMIT would make another tab's running write permanent
+    // before its result is seen.
+    if (tabs.some((t) => t.db === db && t.busy))
+      return error(
+        "Wait for running requests on this connection to finish first.",
+      );
     modal({
       message: endMessage(p.name, commit, p.transaction),
       label: commit ? "Commit" : "Roll back",

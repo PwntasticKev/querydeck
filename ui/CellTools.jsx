@@ -143,7 +143,7 @@ export function CopyRows({
         label="Copy rows"
         glyph={Copy}
         disabled={disabled || !rows.length}
-        aria-haspopup="dialog"
+        aria-haspopup="menu"
         onClick={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
           setMenu({ x: rect.left, y: rect.bottom + 4 });

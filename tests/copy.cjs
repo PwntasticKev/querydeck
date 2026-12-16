@@ -48,6 +48,12 @@ test("INSERT refuses binary placeholders instead of copying them as text", async
 test("the value viewer formats only JSON objects and arrays", async () => {
   const { prettyJson, describeValue } = await import("../ui/valueView.mjs");
   assert.equal(prettyJson('{"a":[1,2]}'), '{\n  "a": [\n    1,\n    2\n  ]\n}');
+  assert.equal(
+    prettyJson(
+      '{"id": 9007199254740993, "id": 1.10, "e": "a\\"b,{", "x": {}, "y": [ ]}',
+    ),
+    '{\n  "id": 9007199254740993,\n  "id": 1.10,\n  "e": "a\\"b,{",\n  "x": {},\n  "y": []\n}',
+  );
   assert.equal(prettyJson('"text"'), null);
   assert.equal(prettyJson("42"), null);
   assert.equal(prettyJson("{not json"), null);

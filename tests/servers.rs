@@ -203,6 +203,16 @@ fn exercise_transaction(engine: &str, request: &mut impl FnMut(Value) -> Value) 
         send(query("SET autocommit = 0"));
         assert_eq!(send(state.clone())["state"], "open");
         send(query("SET autocommit = 1"));
+        assert_eq!(send(state.clone())["state"], "none");
+        // With the lock instrument off, as on MariaDB or MySQL 5.7 by
+        // default, an empty lock list must not read as no transaction.
+        let instrument = "UPDATE performance_schema.setup_instruments SET enabled = '{}' WHERE name = 'wait/lock/metadata/sql/mdl'";
+        send(query(&instrument.replace("{}", "NO")));
+        send(query("BEGIN"));
+        send(query("SELECT count(*) FROM notes"));
+        assert_eq!(send(state.clone())["state"], "unknown");
+        send(query("ROLLBACK"));
+        send(query(&instrument.replace("{}", "YES")));
         assert_eq!(send(state)["state"], "none");
     }
 }

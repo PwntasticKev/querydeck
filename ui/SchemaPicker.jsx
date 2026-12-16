@@ -7,7 +7,12 @@ import "./schemaPicker.css";
 
 // Lists the schemas or databases the session can use and switches the
 // whole session, so every tab on the connection follows.
-export function SchemaPicker({ profile, tabs, close, switched }) {
+// The profile can be removed while the dialog is open.
+export function SchemaPicker(props) {
+  return props.profile ? <Picker {...props} /> : null;
+}
+
+function Picker({ profile, tabs, close, switched }) {
   const mine = tabs.filter((t) => t.db === profile.id);
   const tableTabs = mine.filter((t) => t.table).length;
   const busy = mine.some((t) => t.busy);
@@ -71,24 +76,24 @@ export function SchemaPicker({ profile, tabs, close, switched }) {
         </label>
         {!list && !error && <p>Loading…</p>}
         {names && (
-          <div className="schema-list" role="list">
+          <ul className="schema-list">
             {names.map((name) => (
-              <button
-                key={name}
-                type="button"
-                role="listitem"
-                aria-current={name === list.current ? "true" : undefined}
-                disabled={busy || !!pending}
-                onClick={() => choose(name)}
-              >
-                <span>{name}</span>
-                {name === list.current && <Check size={14} />}
-                {name === pending && <small>Switching…</small>}
-              </button>
+              <li key={name}>
+                <button
+                  type="button"
+                  aria-current={name === list.current ? "true" : undefined}
+                  disabled={busy || !!pending}
+                  onClick={() => choose(name)}
+                >
+                  <span>{name}</span>
+                  {name === list.current && <Check size={14} />}
+                  {name === pending && <small>Switching…</small>}
+                </button>
+              </li>
             ))}
-            {!names.length && <p>No matching {word}s</p>}
-          </div>
+          </ul>
         )}
+        {names && !names.length && <p>No matching {word}s</p>}
         {error && (
           <p className="error" role="alert">
             {error}

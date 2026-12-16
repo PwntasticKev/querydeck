@@ -154,6 +154,7 @@ impl Database {
         let constraints = self.rows(&format!(
             "SELECT conname, CASE contype WHEN 'p' THEN 'primary key' WHEN 'u' THEN 'unique'
                WHEN 'f' THEN 'foreign key' WHEN 'c' THEN 'check' WHEN 'x' THEN 'exclusion'
+               WHEN 'n' THEN 'not null'
                ELSE contype::text END, pg_get_constraintdef(oid, true)
              FROM pg_constraint WHERE conrelid = {rel} ORDER BY contype <> 'p', conname"
         ))?;
