@@ -6,9 +6,9 @@ import {
   ScrollText,
   Workflow,
 } from "lucide-react";
-import { windows } from "./engines.mjs";
-const mod = windows ? "Ctrl" : "⌘";
+import { Preferences, shortcut } from "./Preferences";
 export default function RunOptions({ run, busy, disabled, selected }) {
+  const { keys } = React.useContext(Preferences);
   const [anchor, show] = useState(null);
   const shown = Boolean(anchor);
   function toggle() {
@@ -54,7 +54,7 @@ export default function RunOptions({ run, busy, disabled, selected }) {
       >
         <Play size={13} fill="currentColor" />
         {busy ? "Running…" : selected ? "Run selection" : "Run query"}
-        <kbd>{mod} ↵</kbd>
+        {keys.run && <kbd>{shortcut(keys.run)}</kbd>}
       </button>
       <button
         className="primary"
@@ -73,7 +73,8 @@ export default function RunOptions({ run, busy, disabled, selected }) {
             onClick={() => choose("current")}
           >
             <TextCursorInput size={15} />
-            Run current statement<kbd>{mod} ⇧ ↵</kbd>
+            Run current statement
+            {keys.current && <kbd>{shortcut(keys.current)}</kbd>}
           </button>
           <button onClick={() => choose("all")}>
             <ScrollText size={15} />
