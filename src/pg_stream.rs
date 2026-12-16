@@ -21,6 +21,8 @@ pub struct PgSession {
     runtime: Runtime,
     driver: Option<Driver>,
     client: Option<Client>,
+    // Declared last so it outlives the Terminate message sent on drop.
+    _tunnel: Option<crate::ssh::Tunnel>,
 }
 
 fn pg_error(e: Error) -> String {
@@ -36,19 +38,28 @@ fn pg_error(e: Error) -> String {
 }
 
 impl PgSession {
-    pub fn connect(config: &Config, tls: TlsConnector) -> Result<Self, String> {
+    pub fn connect(
+        config: &Config,
+        tls: TlsConnector,
+        mut tunnel: Option<crate::ssh::Tunnel>,
+    ) -> Result<Self, String> {
         let runtime = Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(|e| format!("Cannot start the PostgreSQL driver. {e}"))?;
         let (client, connection) = runtime
             .block_on(config.connect(MakeTlsConnector::new(tls.clone())))
-            .map_err(pg_error)?;
+            .map_err(|e| match tunnel.as_mut() {
+                Some(tunnel) => tunnel.diagnose(pg_error(e)),
+                None => pg_error(e),
+            })?;
         Ok(Self {
+            // Cancellation reaches the server through the same tunnel.
             control: crate::remote_cancel::Control::Pg(client.cancel_token(), tls),
             runtime,
             driver: Some(Box::pin(connection)),
             client: Some(client),
+            _tunnel: tunnel,
         })
     }
 

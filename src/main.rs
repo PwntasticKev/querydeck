@@ -14,6 +14,8 @@ use tao::{
 };
 use wry::WebViewBuilder;
 fn main() {
+    // When ssh runs QueryDeck to answer a password prompt, answer and exit.
+    querydeck::ssh::askpass::run_if_requested();
     if let Err(error) = launch() {
         eprintln!("QueryDeck startup failed: {error}");
         #[cfg(windows)]
@@ -124,6 +126,9 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
                 event: WindowEvent::CloseRequested,
                 ..
             } => *flow = ControlFlow::Exit,
+            // The loop exits the process without dropping open sessions,
+            // so stop their SSH tunnels here.
+            Event::LoopDestroyed => querydeck::ssh::shutdown(),
             Event::UserEvent(message) => {
                 // Blocking dialogs must run outside the WebView2 callback.
                 let v = match message {

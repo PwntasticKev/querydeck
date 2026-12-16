@@ -28,9 +28,14 @@ pub enum Delivery {
 pub struct MysqlSession {
     pub conn: Conn,
     pub control: Control,
+    // Declared last so it outlives the connection's quit message on drop.
+    _tunnel: Option<crate::ssh::Tunnel>,
 }
 impl MysqlSession {
-    pub fn connect(builder: OptsBuilder) -> crate::Result<Self> {
+    pub fn connect(
+        builder: OptsBuilder,
+        mut tunnel: Option<crate::ssh::Tunnel>,
+    ) -> crate::Result<Self> {
         // Correlation marker, not an authentication token. A connection id
         // alone is ambiguous across restarts, proxies and different servers.
         let marker = format!(
@@ -40,14 +45,23 @@ impl MysqlSession {
         );
         let attrs = HashMap::from([("querydeck_session", marker.clone())]);
         let conn =
-            Conn::new(builder.clone().connect_attrs(Some(attrs))).map_err(|e| e.to_string())?;
+            Conn::new(builder.clone().connect_attrs(Some(attrs))).map_err(|e| {
+                match tunnel.as_mut() {
+                    Some(tunnel) => tunnel.diagnose(e.to_string()),
+                    None => e.to_string(),
+                }
+            })?;
         let opts = builder
             .read_timeout(Some(WAIT))
             .write_timeout(Some(WAIT))
             .tcp_connect_timeout(Some(WAIT))
             .into();
         let control = Control::My(opts, conn.connection_id(), marker);
-        Ok(Self { conn, control })
+        Ok(Self {
+            conn,
+            control,
+            _tunnel: tunnel,
+        })
     }
 }
 impl Control {

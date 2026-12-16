@@ -1,5 +1,6 @@
 use crate::pg_stream::PgSession;
 use crate::remote_cancel::{INTERRUPTED, MysqlSession};
+use crate::ssh::{self, Tunnel};
 use crate::{Grid, LIMIT};
 use mysql::{Conn, Opts, OptsBuilder, SslOpts, Value, prelude::Queryable};
 use std::{fs::File, io::Read, net::IpAddr, path::Path, time::Duration};
@@ -14,6 +15,7 @@ const TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_BUNDLE_BYTES: u64 = 4 * 1024 * 1024;
 const LOCAL_ONLY: &str = "Disabling TLS is only supported on localhost.";
 const CONFLICT: &str = "No change saved. Refresh the row and check its current value.";
+const MYSQL_SSH_TLS: &str = "MySQL through SSH can verify TLS only against a CA certificate you choose, because the driver checks the hostname against the local tunnel. Choose the server's CA certificate, or turn off TLS for a database on the SSH server itself.";
 
 pub enum Server {
     Postgres(Box<PgSession>),
@@ -21,14 +23,16 @@ pub enum Server {
 }
 
 impl Server {
-    pub fn connect(url: &str, ca: Option<&str>) -> Result<Self, String> {
+    pub fn connect(url: &str, ca: Option<&str>, ssh: Option<ssh::Config>) -> Result<Self, String> {
         let parsed = Url::parse(url).map_err(|_| "Invalid database URL.")?;
         if parsed.host_str().is_none() || parsed.fragment().is_some() {
             return Err("Enter a database host and percent-encode special characters.".into());
         }
         match parsed.scheme() {
-            "postgres" | "postgresql" => connect_pg(url, ca).map(|c| Self::Postgres(Box::new(c))),
-            "mysql" => connect_mysql(parsed, ca).map(|c| Self::Mysql(Box::new(c))),
+            "postgres" | "postgresql" => {
+                connect_pg(parsed, ca, ssh).map(|c| Self::Postgres(Box::new(c)))
+            }
+            "mysql" => connect_mysql(parsed, ca, ssh).map(|c| Self::Mysql(Box::new(c))),
             _ => Err("Use a PostgreSQL or MySQL URL.".into()),
         }
     }
@@ -135,10 +139,57 @@ fn load_roots(ca: Option<&str>, tls: bool) -> Result<Vec<native_tls::Certificate
     parse_roots(&bytes)
 }
 
-fn connect_pg(url: &str, ca: Option<&str>) -> Result<PgSession, String> {
-    let mut config = url
+// The database host and port as the SSH server reaches them.
+fn ssh_target(url: &Url, default_port: u16) -> Result<(String, u16), String> {
+    let host = url.host_str().ok_or("Enter a database host.")?;
+    Ok((
+        host.trim_start_matches('[')
+            .trim_end_matches(']')
+            .to_owned(),
+        url.port().unwrap_or(default_port),
+    ))
+}
+
+// Validates the URL before the tunnel starts, so a mistake never costs an
+// SSH sign-in.
+fn pg_config(url: &Url) -> Result<Config, String> {
+    url.as_str()
         .parse::<Config>()
-        .map_err(|_| "Invalid PostgreSQL connection options.")?;
+        .map_err(|_| "Invalid PostgreSQL connection options.".into())
+}
+
+fn connect_pg(
+    mut url: Url,
+    ca: Option<&str>,
+    ssh: Option<ssh::Config>,
+) -> Result<PgSession, String> {
+    let checked = pg_config(&url)?;
+    let tunnel = match ssh {
+        Some(ssh) => {
+            if checked.get_hosts().len() != 1 || !checked.get_hostaddrs().is_empty() {
+                return Err("Use one database host with an SSH tunnel.".into());
+            }
+            // Check plaintext policy before any network access.
+            if checked.get_ssl_mode() == SslMode::Disable
+                && !checked
+                    .get_hosts()
+                    .iter()
+                    .all(|h| matches!(h, Host::Tcp(s) if local(s)))
+            {
+                return Err(LOCAL_ONLY.into());
+            }
+            load_roots(ca, checked.get_ssl_mode() != SslMode::Disable)?;
+            let (host, port) = ssh_target(&url, 5432)?;
+            let tunnel = Tunnel::open(ssh, (&host, port))?;
+            // Connect to the tunnel. The original host stays the TLS name.
+            url.set_port(Some(tunnel.port()))
+                .map_err(|()| "Invalid PostgreSQL URL.")?;
+            url.query_pairs_mut().append_pair("hostaddr", "127.0.0.1");
+            Some(tunnel)
+        }
+        None => None,
+    };
+    let mut config = pg_config(&url)?;
     config.connect_timeout(TIMEOUT);
     if config.get_ssl_mode() == SslMode::Disable {
         if config.get_hosts().is_empty()
@@ -158,10 +209,14 @@ fn connect_pg(url: &str, ca: Option<&str>) -> Result<PgSession, String> {
         builder.add_root_certificate(cert);
     }
     let tls = builder.build().map_err(|e| e.to_string())?;
-    PgSession::connect(&config, tls)
+    PgSession::connect(&config, tls, tunnel)
 }
 
-fn connect_mysql(mut url: Url, ca: Option<&str>) -> Result<MysqlSession, String> {
+fn connect_mysql(
+    mut url: Url,
+    ca: Option<&str>,
+    ssh: Option<ssh::Config>,
+) -> Result<MysqlSession, String> {
     let mut tls = true;
     for (key, value) in url.query_pairs() {
         match (key.as_ref(), value.as_ref()) {
@@ -182,12 +237,32 @@ fn connect_mysql(mut url: Url, ca: Option<&str>) -> Result<MysqlSession, String>
     // Validate before connecting. This driver accepts a path and reads
     // all the PEM roots itself when negotiating the TLS connection.
     load_roots(ca, tls)?;
-    let ssl = tls.then(|| SslOpts::default().with_root_cert_path(ca.map(std::path::PathBuf::from)));
-    let builder = OptsBuilder::from_opts(opts)
+    if ssh.is_some() && tls && ca.is_none() {
+        return Err(MYSQL_SSH_TLS.into());
+    }
+    let ssl = tls.then(|| {
+        SslOpts::default()
+            .with_root_cert_path(ca.map(std::path::PathBuf::from))
+            // Through a tunnel the driver would compare the certificate with
+            // 127.0.0.1. The chain is still verified against the chosen CA.
+            .with_danger_skip_domain_validation(ssh.is_some())
+    });
+    let mut builder = OptsBuilder::from_opts(opts)
         .prefer_socket(false)
         .tcp_connect_timeout(Some(TIMEOUT))
         .ssl_opts(ssl);
-    MysqlSession::connect(builder)
+    let tunnel = match ssh {
+        Some(ssh) => {
+            let (host, port) = ssh_target(&url, 3306)?;
+            let tunnel = Tunnel::open(ssh, (&host, port))?;
+            builder = builder
+                .ip_or_hostname(Some("127.0.0.1"))
+                .tcp_port(tunnel.port());
+            Some(tunnel)
+        }
+        None => None,
+    };
+    MysqlSession::connect(builder, tunnel)
 }
 
 // Rows past the cap are dropped as they arrive instead of being collected
@@ -356,7 +431,7 @@ mod tests {
         for scheme in ["postgres", "mysql"] {
             let url = format!("{scheme}://db.example.org/demo?sslmode=disable");
             assert_eq!(
-                Server::connect(&url, None).err().as_deref(),
+                Server::connect(&url, None, None).err().as_deref(),
                 Some(LOCAL_ONLY)
             );
         }
@@ -366,10 +441,12 @@ mod tests {
     fn a_requested_ca_must_be_valid_before_network_access() {
         for scheme in ["postgres", "mysql"] {
             let url = format!("{scheme}://localhost/demo?sslmode=require");
-            let bad_path = Server::connect(&url, Some("relative.pem")).err().unwrap();
+            let bad_path = Server::connect(&url, Some("relative.pem"), None)
+                .err()
+                .unwrap();
             assert!(bad_path.contains("absolute"), "{bad_path}");
             let disabled = format!("{scheme}://localhost/demo?sslmode=disable");
-            let conflict = Server::connect(&disabled, Some("/unused.pem"))
+            let conflict = Server::connect(&disabled, Some("/unused.pem"), None)
                 .err()
                 .unwrap();
             assert!(conflict.contains("requires TLS"), "{conflict}");

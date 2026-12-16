@@ -51,10 +51,30 @@ export function address(p) {
     ? p.path === ":memory:" || !p.path
       ? "In memory"
       : p.path
-    : p.user + "@" + p.host + ":" + p.port + " / " + p.database;
+    : p.user +
+        "@" +
+        p.host +
+        ":" +
+        p.port +
+        " / " +
+        p.database +
+        (p.ssh ? " via SSH " + p.ssh.host : "");
 }
-export function identity({ id, engine, path, user, host, port, database }) {
-  return JSON.stringify([id, engine, path, user, host, port, database]);
+// The SSH server decides what the database host means, so it is part of
+// the destination.
+export function identity({
+  id,
+  engine,
+  path,
+  user,
+  host,
+  port,
+  database,
+  ssh,
+}) {
+  const fields = [id, engine, path, user, host, port, database];
+  if (ssh) fields.push([ssh.host, ssh.port, ssh.user]);
+  return JSON.stringify(fields);
 }
 export function compatible(item, p) {
   return !!p && item.identity === identity(p);

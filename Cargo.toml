@@ -20,6 +20,11 @@ native-tls="0.2"
 mysql={version="26",features=["native-tls"]}
 rfd="0.15"
 url="2"
+# Already in the lockfile through the MySQL driver. Used for SSH host key
+# fingerprints and the one-time askpass token.
+sha2="0.10"
+base64="0.22"
+getrandom="0.3"
 
 [profile.dev]
 debug=0
