@@ -1,6 +1,6 @@
 import { Avatar } from "./Settings";
 import { Settings as Gear } from "lucide-react";
-import { useHints } from "./Preferences";
+import { Preferences, shortcut, useHints } from "./Preferences";
 import { ContextMenu, menuPosition } from "./ContextMenu";
 import React, {
   memo,
@@ -189,8 +189,20 @@ const Tree = memo(function Tree({
   const found = filterRelations(p.tables, filter);
   const items = found && found.count > 0 ? found : null;
   const empty = found && found.count === 0;
+  const { keys } = React.useContext(Preferences);
   return (
     <div className="tree">
+      {found && (
+        <button
+          className="newsql"
+          title={"Open a new SQL tab on " + p.name}
+          onClick={() => open(p.id)}
+        >
+          <SquareTerminal size={16} />
+          New query
+          {keys.openTab && <kbd>{shortcut(keys.openTab)}</kbd>}
+        </button>
+      )}
       {canSwitch(p) && (
         <button
           className="switch-schema"
@@ -248,12 +260,6 @@ const Tree = memo(function Tree({
           );
         })}
       {empty && <p>{filter ? "No matches" : "No tables or views"}</p>}
-      {found && (
-        <button className="newsql" onClick={() => open(p.id)}>
-          <SquareTerminal size={16} />
-          New query
-        </button>
-      )}
     </div>
   );
 });

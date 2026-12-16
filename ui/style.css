@@ -310,9 +310,38 @@ nav {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Pinned above the table list so a new tab is one click away at any scroll. */
 .newsql {
-  margin: 8px 0 0 20px;
-  color: var(--sub);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  width: 100%;
+  height: 34px;
+  margin-bottom: 8px;
+  padding: 0 10px;
+  justify-content: flex-start;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--base);
+  color: var(--text);
+  font-weight: 500;
+  box-shadow:
+    0 0 0 6px var(--panel),
+    0 1px 2px var(--hair);
+}
+.newsql:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--blue) 45%, var(--line));
+  background: var(--tint);
+}
+.newsql kbd {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11px;
+}
+/* An opaque active line would paint over the selection layer; drop it while
+   text is selected so Select All visibly highlights every line. */
+.code .cm-editor:has(.cm-selectionBackground) .cm-activeLine {
+  background: transparent !important;
 }
 footer {
   height: 36px;
@@ -453,9 +482,11 @@ kbd {
 .code .cm-cursor {
   border-left-color: var(--text);
 }
-.code .cm-selectionBackground,
-.code .cm-focused .cm-selectionBackground {
+.code .cm-selectionBackground {
   background: var(--tint) !important;
+}
+.code .cm-focused .cm-selectionBackground {
+  background: color-mix(in srgb, var(--blue) 26%, transparent) !important;
 }
 .grid {
   flex: 1;

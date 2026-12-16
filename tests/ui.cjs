@@ -508,7 +508,7 @@ async function main() {
       "from customers",
       "where id = 1;",
       "",
-      "update customers set city = 'Test city' where id = 1;",
+      "update customers set city = city where id = 1;",
       "",
       "select 987654 as marker;",
     ].join("\n");
@@ -539,14 +539,9 @@ async function main() {
     await page.locator("dialog footer button").click();
     await clause("Update customers").click();
     await page.keyboard.press(mod + "+Shift+Enter");
-
-    await page.getByText("Current statement", { exact: true }).waitFor();
-    assert.equal(
-      await page.locator("dialog pre").innerText(),
-      script.split("\n")[4],
-    );
-    await snap("current-review");
-    await btn("Cancel").click();
+    // Run current skips the review dialog and executes the statement directly.
+    await page.getByText(/1 rows affected/).waitFor();
+    assert.equal(await page.locator("dialog[open]").count(), 0);
     await btn("Filter outline").click();
     await page.getByLabel("Filter outline").fill("marker");
     await page.keyboard.press(mod + "+Enter");

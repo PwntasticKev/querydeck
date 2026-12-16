@@ -166,9 +166,6 @@ nav {
 .field {
   padding: 5px 9px 5px 55px;
 }
-.newsql {
-  margin-left: 20px;
-}
 .tabs {
   padding: 0 12px 0 9px;
   gap: 4px;
@@ -274,6 +271,25 @@ nav {
 dialog .primary,
 .cell-tools .primary {
   border-radius: 6px;
+}
+/* Editor tool buttons sit in quiet segmented groups beside Run. */
+.tools .tool-group {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 2px;
+  border: 1px solid var(--hair);
+  border-radius: 7px;
+  background: var(--panel);
+}
+.tools .tool-group .icon {
+  width: 28px;
+  height: 26px;
+  border-radius: 5px;
+}
+.tools .tool-group .icon:hover:not(:disabled) {
+  background: var(--base);
+  box-shadow: 0 1px 2px var(--hair);
 }
 .tools .icon:hover:not(:disabled),
 .results button:hover:not(:disabled) {
