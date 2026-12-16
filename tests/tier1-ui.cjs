@@ -246,14 +246,24 @@ async function gallery(page, suffix) {
 
 async function main() {
   fs.mkdirSync("screenshots", { recursive: true });
+  // QUERYDECK_VIDEO=1 slows the light journey down and records it.
+  const video = process.env.QUERYDECK_VIDEO === "1";
   const browser = await chromium.launch({
     channel: nativeWindows ? "msedge" : "chrome",
+    slowMo: video ? 300 : 0,
   });
   try {
     const { page, errors } = await launch(browser, {
       viewport: { width: 1380, height: 860 },
       colorScheme: "light",
+      ...(video && {
+        recordVideo: {
+          dir: "screenshots/video",
+          size: { width: 1380, height: 860 },
+        },
+      }),
     });
+    if (video) page.setDefaultTimeout(20000);
     await transactions(page);
     await copying(page);
     await structure(page);
