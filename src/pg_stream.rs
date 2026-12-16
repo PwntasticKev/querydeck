@@ -25,7 +25,13 @@ pub struct PgSession {
     _tunnel: Option<crate::ssh::Tunnel>,
 }
 
+pub(crate) const IN_FAILED_TRANSACTION: &str =
+    "current transaction is aborted, commands ignored until end of transaction block";
+
 fn pg_error(e: Error) -> String {
+    if e.code() == Some(&tokio_postgres::error::SqlState::IN_FAILED_SQL_TRANSACTION) {
+        return IN_FAILED_TRANSACTION.into();
+    }
     if e.code() == Some(&tokio_postgres::error::SqlState::QUERY_CANCELED)
         && e.as_db_error()
             .is_some_and(|e| e.message() == "canceling statement due to user request")

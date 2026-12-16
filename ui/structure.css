@@ -1,0 +1,78 @@
+/* The column grid above can be wider than the pane. Keep the details in
+   view and let each table scroll on its own. */
+.scroll:has(.structure-details) {
+  container-type: inline-size;
+}
+.structure-details {
+  position: sticky;
+  left: 0;
+  width: min(1100px, 100cqw);
+  padding: 6px 14px 24px;
+  display: grid;
+  gap: 18px;
+  max-width: 1100px;
+}
+.structure-details h3 {
+  margin: 10px 0 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+}
+.structure-details header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.structure-details header button {
+  gap: 6px;
+  font-size: 12px;
+}
+.structure-details p,
+.structure-details small {
+  color: var(--sub);
+  font-size: 13px;
+  margin: 0;
+}
+.structure-details small {
+  display: block;
+  margin-bottom: 8px;
+}
+.structure-table {
+  overflow-x: auto;
+}
+.structure-details table {
+  border: 1px solid var(--hair);
+  border-radius: 6px;
+}
+.structure-details th {
+  position: static;
+  padding: 0 12px;
+  text-align: left;
+}
+.structure-details td:first-child,
+.structure-details th:first-child {
+  background: none;
+  color: var(--text);
+  font-size: 13px;
+  width: auto;
+  text-align: left;
+}
+.structure-details th:first-child {
+  color: var(--sub);
+  background: var(--bar);
+}
+.structure-details td {
+  padding: 0 12px;
+  max-width: 520px;
+}
+.structure-details pre {
+  margin: 0;
+  padding: 12px;
+  max-height: 50vh;
+  overflow: auto;
+  font: 12.5px/1.55 var(--mono);
+  white-space: pre;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bar);
+}

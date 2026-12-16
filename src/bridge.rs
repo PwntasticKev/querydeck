@@ -46,8 +46,19 @@ enum Action {
     },
     Sample,
     Catalog,
+    Transaction,
+    Schemas,
+    UseSchema {
+        name: String,
+    },
+    EndTransaction {
+        commit: bool,
+    },
     Scope,
     Columns {
+        table: String,
+    },
+    Details {
         table: String,
     },
     Page {
@@ -190,7 +201,12 @@ fn handle(slot: &mut Option<Database>, action: Action, cancel: &Canceller, id: u
     Ok(match action {
         Action::Scope => json!(db.scope()?),
         Action::Catalog => db.catalog()?.into_json(),
+        Action::Transaction => json!({"state": db.transaction()?}),
+        Action::Schemas => json!(db.schemas()?),
+        Action::UseSchema { name } => json!({"scope": db.use_schema(&name)?}),
+        Action::EndTransaction { commit } => json!({"state": db.end_transaction(commit)?}),
         Action::Columns { table } => db.columns(&table)?.into_json(),
+        Action::Details { table } => json!(db.details(&table)?),
         Action::Page {
             table,
             offset,
