@@ -21,7 +21,6 @@ async function main() {
     page.setDefaultTimeout(5000);
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
-    page.on("console", (m) => console.log("DEBUG console", m.type(), m.text()));
     const windowActions = [];
     const unexpected = [];
     const file = path.join(tmp, "test.sqlite");
@@ -543,6 +542,7 @@ async function main() {
     // Run current skips the review dialog and executes the statement directly.
     await page.getByText(/1 rows affected/).waitFor();
     assert.equal(await page.locator("dialog[open]").count(), 0);
+    await snap("current-run");
     await btn("Filter outline").click();
     await page.getByLabel("Filter outline").fill("marker");
     await page.keyboard.press(mod + "+Enter");
@@ -586,11 +586,6 @@ async function main() {
     // completion.
     await editor.fill("");
     await page.keyboard.type("select customers.");
-    await page.waitForTimeout(1500);
-    await snap("debug-completion");
-    console.log("DEBUG tooltip", await page.locator(".cm-tooltip-autocomplete").allInnerTexts());
-    console.log("DEBUG editor", await editor.innerText());
-    console.log("DEBUG ops", JSON.stringify(operations.slice(-25)));
     await page
       .locator(".cm-tooltip-autocomplete")
       .getByText("memo", { exact: true })
