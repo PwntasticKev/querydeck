@@ -1,6 +1,7 @@
 // Clipboard text for grid rows. Values arrive as strings or null and the
 // grid does not know their SQL types, so SQL output quotes every value and
 // relies on the database to convert it on insert.
+import { parse } from "csv-parse/browser/esm/sync";
 import { isBinary } from "./rows.mjs";
 
 export const formats = [
@@ -11,6 +12,7 @@ export const formats = [
 
 function tsvCell(value) {
   if (value === null) return "";
+  if (value === "") return '""';
   return /[\t\r\n"]/.test(value)
     ? '"' + value.replaceAll('"', '""') + '"'
     : value;
@@ -76,4 +78,17 @@ export function render(format, { columns, rows, engine, target }) {
   if (format === "json") return toJson(columns, rows);
   if (format === "insert") return toInsert(columns, rows, engine, target);
   throw new Error("Unknown copy format.");
+}
+
+export function parseRow(columns, text) {
+  const records = parse(text, {
+    delimiter: "\t",
+    to: 3,
+    cast: (value, context) => (value === "" && !context.quoting ? null : value),
+  });
+  if (records.length === 2 && columns.every((c, i) => records[0][i] === c))
+    records.shift();
+  if (records.length !== 1 || records[0].length !== columns.length)
+    throw Error("Paste one tab-separated row matching the table columns.");
+  return records[0];
 }

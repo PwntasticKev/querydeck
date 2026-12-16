@@ -1,15 +1,12 @@
 import React, { useState } from "react";
-import { Copy, Trash2 } from "lucide-react";
 import { Modal } from "./shared";
 import { call } from "./ipc";
-import { isBinary } from "./rows.mjs";
 import "./actions.css";
 
 const titles = {
   insert: "Insert row",
   duplicate: "Duplicate row",
   delete: "Delete row",
-  choose: "Row actions",
 };
 
 function RowFields({ entries, update, busy }) {
@@ -51,13 +48,26 @@ function RowFields({ entries, update, busy }) {
     </div>
   );
 }
-export function RowChange({ tab, connection, row, close, reload }) {
+export function RowChange({
+  tab,
+  connection,
+  row,
+  kind = "insert",
+  pasted,
+  close,
+  reload,
+}) {
   const { grid, db, table, fields } = tab;
-  const [kind, choose] = useState(row ? "choose" : "insert");
   const [entries, setEntries] = useState(() =>
     grid.columns.map((name, i) => {
-      const copy =
-        row && fields.some(([n, , key]) => n === name && key !== "1");
+      const writable = fields.some(([n, , key]) => n === name && key !== "1");
+      if (pasted && writable)
+        return {
+          name,
+          mode: pasted[i] === null ? "null" : "value",
+          value: pasted[i],
+        };
+      const copy = row && writable;
       return {
         name,
         copy,
@@ -70,9 +80,6 @@ export function RowChange({ tab, connection, row, close, reload }) {
   const [busy, setBusy] = useState(false);
   const [error, fail] = useState("");
   const original = row ? grid.columns.map((name, i) => [name, row[i]]) : [];
-  const unsafe = row?.some(
-    (v) => isBinary(v) || v?.includes("�") || v?.includes("\0"),
-  );
   const keys = fields.filter(([, , pk]) => pk === "1");
   function update(i, patch) {
     setEntries((prev) =>
@@ -135,95 +142,65 @@ export function RowChange({ tab, connection, row, close, reload }) {
               .join(" · ")}
           </small>
         )}
-        {kind === "choose" ? (
+        {review ? (
           <>
-            {unsafe && <p>Use manual SQL for binary or lossy values.</p>}
-            <footer>
-              <button onClick={cancel}>Cancel</button>
-              <div className="spacer" />
-              <button
-                disabled={unsafe || !keys.length}
-                className="danger"
-                onClick={() => choose("delete")}
-              >
-                <Trash2 size={15} />
-                Delete row
-              </button>
-              <button
-                disabled={unsafe || !keys.length}
-                onClick={() => choose("duplicate")}
-              >
-                <Copy size={15} />
-                Duplicate row
-              </button>
-            </footer>
+            <pre tabIndex={0}>{review.preview.sql}</pre>
+            <small>Bound values in statement order</small>
+            <pre tabIndex={0}>
+              {JSON.stringify(review.preview.params, null, 2)}
+            </pre>
+            <p role="note">
+              {review.preview.warning}{" "}
+              {kind === "delete"
+                ? "Cascades can remove related records."
+                : "Defaults and triggers can change stored values."}
+            </p>
+          </>
+        ) : kind === "delete" ? (
+          <>
+            <p>Review the original values before deleting this row.</p>
+            <pre>{JSON.stringify(Object.fromEntries(original), null, 2)}</pre>
           </>
         ) : (
           <>
-            {review ? (
-              <>
-                <pre tabIndex={0}>{review.preview.sql}</pre>
-                <small>Bound values in statement order</small>
-                <pre tabIndex={0}>
-                  {JSON.stringify(review.preview.params, null, 2)}
-                </pre>
-                <p role="note">
-                  {review.preview.warning}{" "}
-                  {kind === "delete"
-                    ? "Cascades can remove related records."
-                    : "Defaults and triggers can change stored values."}
-                </p>
-              </>
-            ) : kind === "delete" ? (
-              <>
-                <p>Review the original values before deleting this row.</p>
-                <pre>
-                  {JSON.stringify(Object.fromEntries(original), null, 2)}
-                </pre>
-              </>
-            ) : (
-              <>
-                <small>
-                  Default omits the column. An empty value and null are
-                  distinct.
-                  {kind === "duplicate"
-                    ? " Primary keys are omitted unless you set them."
-                    : ""}
-                </small>
-                <RowFields busy={busy} entries={entries} update={update} />
-              </>
-            )}
-            {error && (
-              <p role="alert" className="error">
-                {error}
-              </p>
-            )}
-            <footer>
-              <button disabled={busy} onClick={cancel}>
-                Cancel
-              </button>
-              <div className="spacer" />
-              {review ? (
-                <>
-                  <button disabled={busy} onClick={() => setReview(null)}>
-                    Back
-                  </button>
-                  <button
-                    disabled={busy}
-                    className={kind === "delete" ? "danger" : "primary"}
-                    onClick={confirm}
-                  >
-                    Confirm {kind}
-                  </button>
-                </>
-              ) : (
-                <button className="primary" disabled={busy} onClick={preview}>
-                  Preview SQL
-                </button>
-              )}
-            </footer>
+            <small>
+              Default omits the column. An empty value and null are distinct.
+              {kind === "duplicate"
+                ? " Primary keys are omitted unless you set them."
+                : ""}
+            </small>
+            <RowFields busy={busy} entries={entries} update={update} />
           </>
         )}
+        {error && (
+          <p role="alert" className="error">
+            {error}
+          </p>
+        )}
+        <footer>
+          <button disabled={busy} onClick={cancel}>
+            Cancel
+          </button>
+          <div className="spacer" />
+          {review ? (
+            <>
+              <button disabled={busy} onClick={() => setReview(null)}>
+                Back
+              </button>
+              <button
+                disabled={busy}
+                className={kind === "delete" ? "danger" : "primary"}
+                onClick={confirm}
+              >
+                Confirm {kind}
+              </button>
+            </>
+          ) : (
+            <button className="primary" disabled={busy} onClick={preview}>
+              Preview SQL
+            </button>
+          )}
+        </footer>
       </div>
     </Modal>
   );

@@ -16,9 +16,35 @@ module.exports = async function actions({ page, btn, snap, operations }) {
   const name = page.getByText("Test O'Connor", { exact: true });
   await name.waitFor();
   const action = (cell) =>
-    cell.locator("..").getByRole("button", { name: /Row actions/ });
-  await action(name).focus();
+    cell.locator("..").getByRole("button", { name: /Select row/ });
+  await name.click();
+  assert.equal(await name.locator("..").getAttribute("aria-selected"), "true");
+  assert.equal(await page.locator("dialog[open], .cell-input").count(), 0);
+  await name.dblclick();
+  await page.locator(".cell-input").waitFor();
+  await page.keyboard.press("Escape");
+  await action(name).click();
   await page.keyboard.press("Space");
+  assert.equal(await page.locator("dialog[open]").count(), 0);
+  await action(name).evaluate((el) => {
+    const clipboardData = new DataTransfer();
+    for (const type of ["copy", "paste"])
+      el.dispatchEvent(
+        new ClipboardEvent(type, {
+          clipboardData,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+  });
+  assert.equal(
+    await page.getByLabel("Value for name").inputValue(),
+    "Test O'Connor",
+  );
+  assert.equal(await page.getByLabel("Mode for id").inputValue(), "default");
+  await btn("Cancel").click();
+  assert.equal(count(), 1);
+  await name.click({ button: "right" });
   await btn("Duplicate row").click();
   await page.getByLabel("Mode for name").selectOption("value");
   await page.getByLabel("Value for name").fill("Second copy");
@@ -31,14 +57,14 @@ module.exports = async function actions({ page, btn, snap, operations }) {
   const copy = page.getByText("Second copy", { exact: true });
   await copy.waitFor();
   for (const cell of [copy, name]) {
-    await action(cell).click();
+    await action(cell).click({ button: "right" });
     await btn("Delete row").click();
     await preview();
     if (cell === copy) await snap("delete-review");
     const before = count();
     await btn("Cancel").click();
     assert.equal(count(), before);
-    await action(cell).click();
+    await action(cell).click({ button: "right" });
     await btn("Delete row").click();
     await preview();
     await btn("Confirm delete").click();

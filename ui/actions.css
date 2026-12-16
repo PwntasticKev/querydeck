@@ -93,3 +93,11 @@
     grid-column: 1/-1;
   }
 }
+
+.grid tbody tr[aria-selected="true"] td:not(.editing) {
+  background: var(--tint);
+}
+.grid tbody tr[aria-selected="true"] td.row-number {
+  color: var(--blue);
+  box-shadow: inset 3px 0 var(--blue);
+}

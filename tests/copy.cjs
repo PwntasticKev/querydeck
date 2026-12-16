@@ -66,3 +66,13 @@ test("the value viewer formats only JSON objects and arrays", async () => {
     lines: 2,
   });
 });
+test("paste accepts one matching TSV row and preserves null and empty values", async () => {
+  const { parseRow, toTsv } = await import("../ui/copyFormats.mjs");
+  const fields = ["id", "note", "a", "b"];
+  const row = ["3", 'tab\t"here"\nnext', "", null];
+  assert.deepEqual(parseRow(fields, toTsv(fields, [row])), row);
+  assert.deepEqual(parseRow(fields, "4\tx\ty\tz\r\n"), ["4", "x", "y", "z"]);
+  assert.throws(() => parseRow(fields, "wrong width"));
+  assert.throws(() => parseRow(fields, toTsv(fields, [row, row])));
+  assert.throws(() => parseRow(fields, toTsv(fields.toReversed(), [row])));
+});
