@@ -117,7 +117,7 @@ async function main() {
         return route.abort();
       }
       return route.fulfill({
-        path: file === "/" ? "ui/index.html" : "dist" + file,
+        path: file === "/" ? "ui/index.html" : (process.env.DIST || "dist") + file,
       });
     });
     await page.goto("https://strata.test/");
