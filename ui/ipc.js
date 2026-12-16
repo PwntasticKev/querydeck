@@ -22,10 +22,15 @@ window.receive = (reply) => {
     );
   else job.resolve(reply);
 };
+// Writes outside the SQL editor can end or break a transaction, such as
+// MySQL DDL committing implicitly or a failed edit aborting a PostgreSQL
+// transaction. Listeners re-check the session once each one settles.
+export const writes = new EventTarget();
+const writeOps = new Set(["edit", "applyrow", "applycolumn"]);
 export function call(op, args = {}, onStart) {
   const id = ++serial;
   onStart?.(id);
-  return new Promise((resolve, reject) => {
+  const reply = new Promise((resolve, reject) => {
     pending.set(id, { resolve, reject });
     try {
       window.ipc.postMessage(JSON.stringify({ id, op, ...args }));
@@ -34,6 +39,13 @@ export function call(op, args = {}, onStart) {
       reject(e);
     }
   });
+  if (writeOps.has(op))
+    reply
+      .finally(() =>
+        writes.dispatchEvent(new CustomEvent("write", { detail: args.db })),
+      )
+      .catch(() => {});
+  return reply;
 }
 export function saved(key, fallback) {
   try {

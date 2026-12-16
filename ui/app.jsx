@@ -36,6 +36,9 @@ import { duplicateProfile, editProfile } from "./profiles.mjs";
 import { WorkspaceTabs } from "./WorkspaceTabs";
 import { useWorkspaceKeys, useSidebar } from "./workspace";
 import { useStableHandlers } from "./stable";
+import { useTransactions } from "./Transaction";
+import { disconnectNote } from "./transaction.mjs";
+import { SchemaPicker } from "./SchemaPicker";
 import "./style.css";
 import "./studio.css";
 const example = `select
@@ -143,6 +146,14 @@ function App({ demo, first }) {
       error(e.message);
     }
   }
+  const transactions = useTransactions({
+    profiles,
+    tabs,
+    setProfiles,
+    modal,
+    error,
+    refresh,
+  });
   async function load(t, offset = 0, jump = false, browse = t.browse) {
     const loading = Symbol();
     change(t.id, { busy: true, error: null, loading });
@@ -283,7 +294,9 @@ function App({ demo, first }) {
         // Keep drafts, discard results that belong to the retired session.
         setProfiles((list) =>
           list.map((p) =>
-            p.id === db ? { ...p, retired: true, tables: undefined } : p,
+            p.id === db
+              ? { ...p, retired: true, tables: undefined, transaction: null }
+              : p,
           ),
         );
         setTabs((list) =>
@@ -305,6 +318,7 @@ function App({ demo, first }) {
       }
       if (e.queued) return;
     }
+    await transactions.track(db);
     if (!plan && reviewReason(sql)) await refresh(db);
   }
   async function cancelQuery() {
@@ -344,6 +358,7 @@ function App({ demo, first }) {
         ...p,
         id,
         retired: false,
+        transaction: null,
         scope: await sessionScope({ ...p, id }),
         tables: await catalog(id),
       };
@@ -427,7 +442,8 @@ function App({ demo, first }) {
       message:
         "Disconnect from " +
         p.name +
-        "? Open tabs for this connection will close and unsaved SQL will be lost.",
+        "? Open tabs for this connection will close and unsaved SQL will be lost." +
+        disconnectNote(p.transaction),
       label: "Disconnect",
       action: async () => {
         try {
@@ -440,7 +456,9 @@ function App({ demo, first }) {
         setTabs((prev) => prev.filter((t) => t.db !== p.id));
         setProfiles((list) =>
           list.map((x) =>
-            x.id === p.id ? { ...x, retired: false, tables: undefined } : x,
+            x.id === p.id
+              ? { ...x, retired: false, tables: undefined, transaction: null }
+              : x,
           ),
         );
       },
@@ -517,6 +535,7 @@ function App({ demo, first }) {
     disconnect,
     error,
     reconnect: (initial) => modal({ connect: true, initial }),
+    switchSchema: (p) => modal({ schemas: p.id }),
     edit: (initial) => modal({ connect: true, initial, editing: true }),
     duplicate(p) {
       try {
@@ -598,6 +617,7 @@ function App({ demo, first }) {
                 onChange={(sql) => change(tab.id, { sql })}
                 onHistory={showHistory}
                 onError={error}
+                onEndTransaction={(commit) => transactions.end(tab.db, commit)}
               />
             )}
             <Grid
@@ -688,6 +708,19 @@ function App({ demo, first }) {
           }
           call={call}
           onClose={() => modal(null)}
+        />
+      )}
+      {dialog?.schemas && (
+        <SchemaPicker
+          profile={profiles.find((p) => p.id === dialog.schemas)}
+          tabs={tabs}
+          close={() => modal(null)}
+          switched={async (db) => {
+            // Table tabs named relations in the previous schema.
+            if (tab?.db === db && tab.table) open(db);
+            setTabs((prev) => prev.filter((t) => t.db !== db || !t.table));
+            await refresh(db);
+          }}
         />
       )}
       {dialog?.list && (

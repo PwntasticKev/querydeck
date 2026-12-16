@@ -1,6 +1,7 @@
 use fallible_iterator::FallibleIterator;
 pub mod bridge;
 mod browse;
+mod details;
 pub mod diagnose;
 mod export;
 mod mysql_reach;
@@ -10,6 +11,8 @@ mod remote_cancel;
 mod row;
 mod schema;
 mod server;
+mod session;
+pub use session::Transaction;
 #[derive(Serialize)]
 struct Page {
     #[serde(flatten)]
