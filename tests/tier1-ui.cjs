@@ -174,6 +174,38 @@ async function copying(page) {
   console.log("Grid copy and value viewer passed");
 }
 
+async function structure(page) {
+  const { btn, snap } = helpers(page);
+  await page.locator('aside [title="order_items"]').click({ button: "right" });
+  await btn("Open structure").click();
+  const indexes = page.getByRole("region", { name: "Indexes" });
+  await indexes
+    .getByText("sqlite_autoindex_order_items_1", { exact: true })
+    .waitFor();
+  const constraints = page.getByRole("region", { name: "Constraints" });
+  await constraints.getByText("(order_id, product_id)").waitFor();
+  await constraints
+    .getByText("(product_id) references products", { exact: true })
+    .waitFor();
+  const ddl = page.getByRole("region", { name: "DDL" }).locator("pre");
+  assert.match(await ddl.innerText(), /^CREATE TABLE order_items \(/);
+  await snap("structure-details-light");
+  await btn("Copy DDL").click();
+  assert.match(
+    await page.evaluate(() => window.copied.at(-1)),
+    /PRIMARY KEY \(order_id, product_id\)/,
+  );
+  await btn("Add column").first().click();
+  await page.getByLabel("Column name").fill("note");
+  await btn("Preview SQL").click();
+  await btn("Apply change").click();
+  await page
+    .getByRole("region", { name: "DDL" })
+    .getByText(/"note" text/i)
+    .waitFor();
+  console.log("Structure details passed");
+}
+
 async function main() {
   fs.mkdirSync("screenshots", { recursive: true });
   const browser = await chromium.launch({
@@ -186,6 +218,7 @@ async function main() {
     });
     await transactions(page);
     await copying(page);
+    await structure(page);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

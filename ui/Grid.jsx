@@ -41,6 +41,7 @@ import {
 import { pageSize } from "./tableTools.mjs";
 import { PageNumber } from "./PageNumber";
 import { useCellTools, CopyRows } from "./CellTools";
+import { StructureDetails } from "./StructureDetails";
 const none = [];
 function typeIcon(name, rows, i, keys) {
   if (keys.includes(name)) return KeyRound;
@@ -577,6 +578,14 @@ function Results({
             </table>
             {!visible.length && (
               <p>{filter ? "No matching rows" : "No rows returned"}</p>
+            )}
+            {schema && table && (
+              <StructureDetails
+                db={tab.db}
+                table={table}
+                version={grid}
+                copy={cells.copy}
+              />
             )}
           </>
         )}

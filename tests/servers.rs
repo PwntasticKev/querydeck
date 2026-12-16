@@ -114,6 +114,7 @@ fn browse_and_edit_remote_tables() {
         exercise_paging(engine, &mut request);
         exercise_actions(engine, &mut request);
         exercise_transaction(engine, &mut request);
+        exercise_details(engine, &mut request);
         if engine == "postgres" {
             exercise_stream(&mut request);
         }
@@ -202,6 +203,76 @@ fn exercise_transaction(engine: &str, request: &mut impl FnMut(Value) -> Value) 
         assert_eq!(send(state.clone())["state"], "open");
         send(query("SET autocommit = 1"));
         assert_eq!(send(state)["state"], "none");
+    }
+}
+
+fn exercise_details(engine: &str, request: &mut impl FnMut(Value) -> Value) {
+    let mut send = |action: Value| {
+        let result = request(action);
+        assert!(result["error"].is_null(), "{engine} returned {result}");
+        result["data"].clone()
+    };
+    for sql in [
+        "CREATE TABLE owners (id INTEGER PRIMARY KEY)",
+        "CREATE TABLE parts (id INTEGER PRIMARY KEY, owner INTEGER, sku VARCHAR(20) UNIQUE,
+            qty INTEGER DEFAULT 1 NOT NULL,
+            CONSTRAINT parts_owner FOREIGN KEY (owner) REFERENCES owners (id) ON DELETE CASCADE,
+            CONSTRAINT parts_qty_check CHECK (qty >= 0))",
+        "CREATE INDEX parts_qty ON parts (qty, sku)",
+        "CREATE VIEW parts_view AS SELECT id, qty FROM parts",
+    ] {
+        send(json!({"op":"query","sql":sql}));
+    }
+    let found = send(json!({"op":"details","table":"parts"}));
+    let rows = |key: &str| found[key].as_array().unwrap().clone();
+    let index = rows("indexes")
+        .into_iter()
+        .find(|row| row[0] == "parts_qty")
+        .unwrap_or_else(|| panic!("{engine} {found}"));
+    assert_eq!(index, json!(["parts_qty", "no", "qty, sku"]), "{engine}");
+    let kinds: Vec<_> = rows("constraints").iter().map(|r| r[1].clone()).collect();
+    for kind in ["primary key", "unique", "foreign key", "check"] {
+        assert!(
+            kinds.contains(&json!(kind)),
+            "{engine} missing {kind}: {found}"
+        );
+    }
+    let fk = rows("constraints")
+        .into_iter()
+        .find(|row| row[0] == "parts_owner")
+        .unwrap();
+    assert!(fk[2].as_str().unwrap().contains("owners"), "{engine} {fk}");
+    let ddl = found["ddl"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{engine} {found}"));
+    assert!(ddl.starts_with("CREATE TABLE"), "{engine} {ddl}");
+    assert!(
+        ddl.contains("parts_owner") && ddl.contains("parts_qty"),
+        "{ddl}"
+    );
+    assert_eq!(found["reconstructed"], engine == "postgres");
+    let view = send(json!({"op":"details","table":"parts_view"}));
+    assert_eq!(view["indexes"], json!([]), "{engine}");
+    let view_ddl = view["ddl"].as_str().unwrap();
+    assert!(
+        view_ddl.contains("VIEW") && view_ddl.contains("qty"),
+        "{view_ddl}"
+    );
+    if engine == "postgres" {
+        // The reconstructed DDL must run. Recreate it under another name.
+        send(json!({"op":"query","sql":"CREATE SCHEMA ddl_check"}));
+        let copy = ddl
+            .replace("\"public\".", "ddl_check.")
+            .replace("public.", "ddl_check.");
+        send(json!({"op":"query","sql":copy}));
+        send(json!({"op":"query","sql":"DROP SCHEMA ddl_check CASCADE"}));
+    }
+    for sql in [
+        "DROP VIEW parts_view",
+        "DROP TABLE parts",
+        "DROP TABLE owners",
+    ] {
+        send(json!({"op":"query","sql":sql}));
     }
 }
 

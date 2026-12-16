@@ -44,6 +44,9 @@ enum Action {
     Columns {
         table: String,
     },
+    Details {
+        table: String,
+    },
     Page {
         table: String,
         offset: u32,
@@ -173,6 +176,7 @@ fn handle(slot: &mut Option<Database>, action: Action, cancel: &Canceller, id: u
         Action::Transaction => json!({"state": db.transaction()?}),
         Action::EndTransaction { commit } => json!({"state": db.end_transaction(commit)?}),
         Action::Columns { table } => db.columns(&table)?.into_json(),
+        Action::Details { table } => json!(db.details(&table)?),
         Action::Page {
             table,
             offset,
