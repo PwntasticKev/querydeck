@@ -1,47 +1,27 @@
 import React from "react";
 import { Database } from "lucide-react";
-// A raised deck with a terminal prompt and two exposed wheels.
+// Command: the SQL prompt rides above the deck.
 export function Mark({ size = 30 }) {
   return (
     <svg
       className="querydeck"
       xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 32 32"
+      viewBox="0 0 100 100"
       width={size}
       height={size}
       aria-hidden="true"
     >
-      <g transform="translate(16.6 15.6) rotate(-38) scale(.89)">
-        {[-10, 10].map((x) => (
-          <g key={x}>
-            <path d={`M${x} 2v6`} stroke="var(--deckEdge)" strokeWidth="3" />
-            <circle cx={x} cy="8.1" r="3.65" fill="var(--brandAlt)" />
-            <circle cx={x} cy="8.1" r="1.25" fill="var(--deckHub)" />
-          </g>
-        ))}
+      <g fill="none" stroke="var(--brand)" strokeLinecap="round">
         <path
-          d="M-18 -3.7Q-18 5 -10 5H10Q18 5 18 -3.7Z"
-          fill="var(--deckEdge)"
-        />
-        <path
-          d="M-18 -4Q-18 -10 -11 -9L-6 -8H6L11 -9Q18 -10 18 -4C18 0 14 2.1 10 2.1H-10C-14 2.1 -18 0 -18 -4Z"
-          fill="var(--brand)"
-        />
-        <path
-          d="M-5.7 -6.15L-2 -3L-5.7 .15M1 0H6.2"
-          fill="none"
-          stroke="var(--deckInk)"
-          strokeWidth="2.35"
-          strokeLinecap="round"
+          d="M22 12 45 31 22 50M56 50H75"
+          strokeWidth="12"
           strokeLinejoin="round"
         />
-        {size >= 40 &&
-          [-12.5, -10.3, 10.3, 12.5].map((x) => (
-            <g key={x} fill="var(--deckEdge)">
-              <circle cx={x} cy="-5.3" r=".68" />
-              <circle cx={x} cy="-2" r=".68" />
-            </g>
-          ))}
+        <path d="M8 59Q15 70 27 70H73Q85 70 92 59" strokeWidth="10" />
+      </g>
+      <g fill="var(--brandAlt)">
+        <circle cx="28" cy="87" r="7" />
+        <circle cx="72" cy="87" r="7" />
       </g>
     </svg>
   );

@@ -18,7 +18,7 @@ const SCRATCH_DRAFT = "select 'scratch draft' as kept";
 const DESKTOP = { width: 1380, height: 860 };
 const MOBILE = { width: 390, height: 844 };
 
-const db = spawn("target/debug/fixture", [], {
+const db = spawn(require("./fixture-path.cjs"), [], {
   stdio: ["pipe", "pipe", "inherit"],
 });
 

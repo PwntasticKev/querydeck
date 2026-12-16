@@ -51,9 +51,18 @@ test("desktop deck icons have the right sizes and transparent margins", () => {
   for (let i = 0; i < 64; i++) {
     assert.equal(alpha(0, i) + alpha(63, i) + alpha(i, 0) + alpha(i, 63), 0);
   }
-  assert.ok(alpha(12, 42) > 200 && alpha(50, 14) > 200);
-  assert.equal(alpha(12, 10), 0);
-  assert.equal(alpha(52, 54), 0);
+  // Command mark at 64px. Check the chevron, cursor, deck and both wheels.
+  for (const [x, y] of [
+    [28, 20],
+    [42, 32],
+    [32, 45],
+    [18, 55],
+    [46, 55],
+  ])
+    assert.ok(alpha(x, y) > 200, "Missing ink at " + x + "," + y);
+  assert.equal(alpha(50, 14), 0);
+  assert.equal(alpha(32, 55), 0);
+  assert.equal(alpha(42, 39), 0);
   assert.equal(
     fs.readFileSync("ui/QueryDeck.icns").toString("ascii", 0, 4),
     "icns",

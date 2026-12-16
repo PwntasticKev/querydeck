@@ -25,7 +25,7 @@ const FINGERPRINT =
     .digest("base64")
     .replace(/=+$/, "");
 
-const db = spawn("target/debug/fixture", [], {
+const db = spawn(require("./fixture-path.cjs"), [], {
   stdio: ["pipe", "pipe", "inherit"],
 });
 

@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "strata-ui-"));
-const db = spawn("target/debug/fixture", [], {
+const db = spawn(require("./fixture-path.cjs"), [], {
   stdio: ["pipe", "pipe", "inherit"],
 });
 async function main() {

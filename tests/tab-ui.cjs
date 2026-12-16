@@ -194,8 +194,8 @@ module.exports.overflow = async ({ page, btn, snap, operations }) => {
   await strip.locator(".current button:first-child").click({ button: "right" });
   await btn("Close all tabs").click();
   assert.equal(await count(), 0);
-  await page.locator(".empty button").click();
-  await strip.locator(".current").getByText("Scratch").waitFor();
+  await page.locator(".empty button.primary").click();
+  await strip.locator('.current [aria-description="Scratch"]').waitFor();
   assert.equal(await count(), 1);
   assert.deepEqual(
     operations

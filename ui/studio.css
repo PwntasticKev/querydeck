@@ -13,9 +13,6 @@
   --tint: #e3e8fc;
   --brand: #4157d6;
   --brandAlt: #079d91;
-  --deckEdge: #23348c;
-  --deckHub: #123e53;
-  --deckInk: var(--base);
   --sqlite: #176896;
   --sqlitePaper: #98dcf3;
   --pg: #316faa;
@@ -43,8 +40,6 @@
   --tint: #292f48;
   --brand: #92a4ff;
   --brandAlt: #50cabb;
-  --deckEdge: #5266d3;
-  --deckHub: #174a58;
   --sqlite: #6fc4ed;
   --sqlitePaper: #264f73;
   --pg: #7db2ec;

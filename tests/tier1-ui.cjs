@@ -8,7 +8,7 @@ const fs = require("node:fs");
 
 const nativeWindows = process.platform === "win32";
 const mod = nativeWindows ? "Control" : "Meta";
-const db = spawn("target/debug/fixture", [], {
+const db = spawn(require("./fixture-path.cjs"), [], {
   stdio: ["pipe", "pipe", "inherit"],
 });
 // Replies go to the most recently launched page. Pages run one at a time.

@@ -4,7 +4,7 @@ const { spawn } = require("node:child_process");
 const { createInterface } = require("node:readline");
 
 test("table script restores all rows, types and indexes before enabling triggers", async (t) => {
-  const child = spawn("target/debug/fixture");
+  const child = spawn(require("./fixture-path.cjs"));
   t.after(() => child.stdin.end());
   const replies = createInterface({ input: child.stdout })[
     Symbol.asyncIterator
