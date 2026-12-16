@@ -1,0 +1,96 @@
+export const commands = {
+  settings: ["Open settings", ","],
+  openTab: ["New query", "T"],
+  closeTab: ["Close tab", "W"],
+  showTabs: ["Find open tabs", "Shift+O"],
+  history: ["Query history", "Shift+H"],
+  findTable: ["Find tables", "Shift+F"],
+  add: ["New connection", "Shift+N"],
+  run: ["Run selection or editor", "Enter"],
+  current: ["Run current statement", "Shift+Enter"],
+  cancel: ["Cancel query", "."],
+  zoomIn: ["Zoom in", "="],
+  zoomOut: ["Zoom out", "-"],
+  zoomReset: ["Reset zoom", "0"],
+};
+export const defaults = Object.fromEntries(
+  Object.entries(commands).map(([id, [, key]]) => [id, key]),
+);
+export const editorDefaults = {
+  palette: "Auto",
+  font: "",
+  size: 14,
+  leading: 1.65,
+  numbers: true,
+  minimap: false,
+  wrap: true,
+  folding: true,
+  highlight: "Line",
+  keywordCase: "lower",
+};
+export const accents = {
+  Indigo: "",
+  Violet: "#7547c1",
+  Blue: "#1264c0",
+  Teal: "#00766c",
+  Green: "#237446",
+  Amber: "#995903",
+  Orange: "#b6460a",
+  Red: "#bf3348",
+  Rose: "#ae3573",
+};
+export function readPreferences(raw, legacy) {
+  const editor = { ...editorDefaults };
+  for (const key of Object.keys(editor)) {
+    const value = raw?.editor?.[key];
+    if (typeof value === typeof editor[key]) editor[key] = value;
+  }
+  if (!Number.isInteger(editor.size) || editor.size < 10 || editor.size > 32)
+    editor.size = editorDefaults.size;
+  if (!(editor.leading >= 1.2 && editor.leading <= 2.2))
+    editor.leading = editorDefaults.leading;
+  if (!["lower", "upper", "preserve"].includes(editor.keywordCase))
+    editor.keywordCase = editorDefaults.keywordCase;
+  const keys = { ...defaults };
+  for (const id of Object.keys(keys)) {
+    const key = raw?.keys?.[id];
+    if (typeof key === "string" && (!key || validKey(key))) keys[id] = key;
+  }
+  const assigned = Object.values(keys).filter(Boolean);
+  const theme = raw?.theme ?? legacy;
+  return {
+    theme: ["light", "dark", "dimmed"].includes(theme) ? theme : "system",
+    accent: Object.hasOwn(accents, raw?.accent) ? raw.accent : "Indigo",
+    font: typeof raw?.font === "string" ? raw.font : "",
+    zoom:
+      Number.isInteger(raw?.zoom) && raw.zoom >= 80 && raw.zoom <= 140
+        ? raw.zoom
+        : 100,
+    name: typeof raw?.name === "string" ? raw.name : "",
+    avatar: typeof raw?.avatar === "string" ? raw.avatar : "Initials",
+    editor,
+    keys: new Set(assigned).size === assigned.length ? keys : defaults,
+  };
+}
+export function chord(e) {
+  if (
+    !(e.ctrlKey || e.metaKey) ||
+    e.isComposing ||
+    e.getModifierState?.("AltGraph")
+  )
+    return "";
+  if (e.key === "+" && !e.altKey) return "=";
+  const key = e.key === "Enter" ? "Enter" : e.key.toUpperCase();
+  if (!/^(Enter|[A-Z0-9,.=/-])$/.test(key)) return "";
+  return (e.altKey ? "Alt+" : "") + (e.shiftKey ? "Shift+" : "") + key;
+}
+export function validKey(key) {
+  return (
+    /^(Alt\+)?(Shift\+)?(Enter|[A-Z0-9,.=/-])$/.test(key) &&
+    !/^[1-9ACVXZYSFQR]$/.test(key)
+  );
+}
+export function commandFor(keys, event) {
+  const key = chord(event);
+  return key && Object.keys(keys).find((id) => keys[id] === key);
+}

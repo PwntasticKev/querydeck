@@ -3,8 +3,8 @@ import { formatDialect, mysql, postgresql, sqlite } from "sql-formatter";
 
 const dialects = { MySQL: mysql, PostgreSQL: postgresql, SQLite: sqlite };
 
-export function formatSql(sql, engine) {
+export function formatSql(sql, engine, keywordCase = "lower") {
   const dialect = dialects[engine];
   if (!dialect) throw new Error("Unsupported SQL dialect.");
-  return formatDialect(sql, { dialect, keywordCase: "lower" });
+  return formatDialect(sql, { dialect, keywordCase });
 }

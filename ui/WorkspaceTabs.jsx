@@ -17,11 +17,10 @@ import {
 import { useTabDrag } from "./tabDrag";
 import { RenameTab, TabActions } from "./TabTools";
 import { Icon, titleBarPress } from "./shared";
-import { windows } from "./engines.mjs";
+import { mod, useHints } from "./Preferences";
 
 import { Switcher } from "./Switcher";
 
-const mod = windows ? "Ctrl" : "⌘";
 export function WorkspaceTabs({
   side,
   toggle,
@@ -42,6 +41,7 @@ export function WorkspaceTabs({
   showTabs,
   duplicate,
 }) {
+  const hint = useHints();
   const strip = useRef();
   const [tool, setTool] = useState(null);
   const close = () => setTool(null);
@@ -188,7 +188,7 @@ export function WorkspaceTabs({
                 <Icon
                   label={"Close " + t.title}
                   title={
-                    "Close " + t.title + (t === tab ? " · " + mod + "W" : "")
+                    "Close " + t.title + (t === tab ? hint("closeTab") : "")
                   }
                   glyph={X}
                   disabled={t.busy}
@@ -202,7 +202,7 @@ export function WorkspaceTabs({
           <Icon
             className="icon tab-list-button"
             label="Open tabs"
-            title={"Find open tabs · " + mod + " Shift O"}
+            title={"Find open tabs" + hint("showTabs")}
             glyph={ChevronDown}
             onClick={showTabs}
           />
@@ -210,7 +210,7 @@ export function WorkspaceTabs({
         <Icon
           glyph={Plus}
           label="New query"
-          title={"New query · " + mod + "T"}
+          title={"New query" + hint("openTab")}
           onClick={() => (profile.tables ? open(profile.id) : choose(profile))}
         />
         <div className="spacer" />

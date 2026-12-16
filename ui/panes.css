@@ -15,8 +15,8 @@
 @media (max-width: 740px) {
   .app aside,
   .editor-body .outline {
-    min-width: min(248px, 92vw);
-    max-width: 92vw;
+    min-width: min(248px, calc(92vw / var(--scale, 1)));
+    max-width: calc(92vw / var(--scale, 1));
   }
 }
 .side-divider {

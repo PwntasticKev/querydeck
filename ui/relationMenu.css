@@ -1,6 +1,6 @@
 .app dialog.relation-menu {
-  width: min(246px, calc(100vw - 12px));
-  max-height: calc(100dvh - 12px);
+  width: min(246px, calc(100vw / var(--scale, 1) - 12px));
+  max-height: calc(100dvh / var(--scale, 1) - 12px);
   overflow: auto;
   overscroll-behavior: contain;
 }

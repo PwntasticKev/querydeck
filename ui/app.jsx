@@ -42,6 +42,10 @@ import { disconnectNote } from "./transaction.mjs";
 import { SchemaPicker } from "./SchemaPicker";
 import "./style.css";
 import "./studio.css";
+import { Preferences, usePreferences } from "./Preferences";
+import Settings from "./Settings";
+import "./settings.css";
+
 // QueryDeck supplies its own menus. Keep the event available to those handlers.
 window.addEventListener("contextmenu", (event) => event.preventDefault(), true);
 
@@ -97,6 +101,23 @@ function publish(value) {
   release = value;
   updateProbe.dispatchEvent(new Event("change"));
 }
+function Workspace({ prefs, style, theme, side, children }) {
+  return (
+    <Preferences.Provider value={prefs}>
+      <div
+        style={style}
+        className={
+          "app " +
+          (windows ? "windows " : "") +
+          (theme === "dimmed" ? "dark dimmed" : theme) +
+          (side ? " expanded" : "")
+        }
+      >
+        {children}
+      </div>
+    </Preferences.Provider>
+  );
+}
 function App({ demo, first }) {
   const updateInfo = useSyncExternalStore(subscribe, () => release);
   const [profiles, setProfiles] = useState(() => [
@@ -109,13 +130,7 @@ function App({ demo, first }) {
   const [emptyDb, setEmptyDb] = useState("sample");
   const active = route.current;
   const select = (id) => navigate((previous) => visit(previous, id));
-  const [theme, setTheme] = useState(() => {
-    const theme = saved("theme", null);
-    if (theme === "light" || theme === "dark") return theme;
-    return matchMedia("(prefers-color-scheme: dark)").matches
-      ? "dark"
-      : "light";
-  });
+  const { prefs, change: configure, theme, style } = usePreferences();
   const { side, toggle, dismiss, overlay } = useSidebar();
   const [dialog, modal] = useState(null),
     [history, record] = useState([]);
@@ -511,7 +526,16 @@ function App({ demo, first }) {
       requestAnimationFrame(focus);
     }
   }
+  function settings(page = "Appearance") {
+    if (overlay) dismiss();
+    modal({ settings: page });
+  }
   useWorkspaceKeys({
+    keys: prefs.keys,
+    settings,
+    zoomIn: () => configure({ zoom: Math.min(140, prefs.zoom + 10) }),
+    zoomOut: () => configure({ zoom: Math.max(80, prefs.zoom - 10) }),
+    zoomReset: () => configure({ zoom: 100 }),
     findTable,
     add: () => add(),
     showTabs,
@@ -532,10 +556,9 @@ function App({ demo, first }) {
   const sidebar = useStableHandlers({
     choose,
     lastTitle: (db) => resume(route, tabs, db)?.title,
+    settings,
     toggleTheme() {
-      const next = theme === "dark" ? "light" : "dark";
-      setTheme(next);
-      save("theme", next);
+      configure({ theme: theme === "light" ? "dark" : "light" });
     },
     collapse: dismiss,
     add,
@@ -568,11 +591,7 @@ function App({ demo, first }) {
           }),
   });
   return (
-    <div
-      className={
-        "app " + (windows ? "windows " : "") + theme + (side ? " expanded" : "")
-      }
-    >
+    <Workspace prefs={prefs} style={style} theme={theme} side={side}>
       {side && (
         <>
           <div className="veil" onClick={dismiss} />
@@ -580,7 +599,7 @@ function App({ demo, first }) {
             profile={profile}
             available={updateInfo.version}
             profiles={profiles}
-            theme={theme}
+            theme={theme === "dimmed" ? "dark" : theme}
             activeDb={profile.id}
             activeTable={tab?.table}
             {...sidebar}
@@ -779,7 +798,14 @@ function App({ demo, first }) {
           </footer>
         </Modal>
       )}
-    </div>
+      {dialog?.settings && (
+        <Settings
+          initial={dialog.settings}
+          change={configure}
+          close={() => modal(null)}
+        />
+      )}
+    </Workspace>
   );
 }
 const root = createRoot(document.getElementById("root"));

@@ -1,3 +1,6 @@
+import { Avatar } from "./Settings";
+import { Settings as Gear } from "lucide-react";
+import { useHints } from "./Preferences";
 import { ContextMenu, menuPosition } from "./ContextMenu";
 import React, {
   memo,
@@ -258,6 +261,7 @@ export const Sidebar = memo(function Sidebar({
   profiles,
   theme,
   toggleTheme,
+  settings,
   collapse,
   add,
   history,
@@ -283,6 +287,7 @@ export const Sidebar = memo(function Sidebar({
     updatePins({ ...cache, [pinKey]: next });
     save(pinKey, next);
   }
+  const hint = useHints();
   const [filter, set] = useState("");
   const [menu, context] = useState(null);
   const [search, searchFor] = useState(null);
@@ -396,7 +401,7 @@ export const Sidebar = memo(function Sidebar({
         <input
           aria-label="Find tables"
           placeholder="Find tables…"
-          title="Find tables · ⌘/Ctrl Shift F"
+          title={"Find tables" + hint("findTable")}
           onKeyDown={searchKey}
           value={filter}
           onChange={(e) => set(e.target.value)}
@@ -450,11 +455,24 @@ export const Sidebar = memo(function Sidebar({
         </button>
       )}
       <footer>
-        <button onClick={history} title="Query history · ⌘/Ctrl + Shift + H">
+        <button
+          className="profile-button"
+          aria-label="Your profile"
+          onClick={() => settings("Your profile")}
+        >
+          <Avatar />
+        </button>
+        <button onClick={history} title={"Query history" + hint("history")}>
           <History size={16} />
           Query history
         </button>
         <div className="spacer" />
+        <Icon
+          glyph={Gear}
+          label="Settings"
+          title={"Settings" + hint("settings")}
+          onClick={() => settings()}
+        />
         <Icon label="About and updates" glyph={Info} onClick={updates} />
         <Icon
           glyph={theme === "dark" ? Sun : Moon}

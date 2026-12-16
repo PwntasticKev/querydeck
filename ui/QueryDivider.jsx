@@ -1,3 +1,4 @@
+import { workspaceScale } from "./shared";
 import React, { useLayoutEffect, useRef, useState } from "react";
 
 import { PanelTopOpen, PanelBottomOpen } from "lucide-react";
@@ -12,8 +13,9 @@ const step = 24;
 function bounds(handle) {
   const editor = handle.previousElementSibling;
   const available =
-    handle.parentElement.getBoundingClientRect().bottom -
-    editor.getBoundingClientRect().top -
+    (handle.parentElement.getBoundingClientRect().bottom -
+      editor.getBoundingClientRect().top) /
+      workspaceScale(handle) -
     handle.offsetHeight;
   return {
     editor,

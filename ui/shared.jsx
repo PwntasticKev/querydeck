@@ -1,5 +1,10 @@
 import React, { useLayoutEffect, useRef } from "react";
 import { X } from "lucide-react";
+// Pointer coordinates and client rectangles are in viewport pixels, while
+// CSS offsets and sizes are in the workspace's zoomed layout units.
+export function workspaceScale(element) {
+  return Number(getComputedStyle(element).getPropertyValue("--scale")) || 1;
+}
 export function Icon({ label, glyph: Glyph, ...props }) {
   return (
     <button
