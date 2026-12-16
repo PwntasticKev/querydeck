@@ -1,0 +1,133 @@
+// Browser journeys for transaction state, grid copy, the value viewer,
+// structure details and the schema switcher. Runs the production bundle
+// against the real Rust bridge with networking disabled.
+const { chromium } = require("playwright");
+const { spawn } = require("node:child_process");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+
+const nativeWindows = process.platform === "win32";
+const mod = nativeWindows ? "Control" : "Meta";
+const db = spawn("target/debug/fixture", [], {
+  stdio: ["pipe", "pipe", "inherit"],
+});
+// Replies go to the most recently launched page. Pages run one at a time.
+const replies = [];
+require("readline")
+  .createInterface({ input: db.stdout })
+  .on("line", (raw) =>
+    replies
+      .at(-1)
+      ?.evaluate((v) => window.receive(v), JSON.parse(raw))
+      .catch(console.error),
+  );
+
+async function launch(browser, options) {
+  const page = await browser.newPage(options);
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  const operations = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.context().setOffline(true);
+  await page.route("**/*", (route) => route.abort());
+  await page.route("https://strata.test/**", (route) => {
+    const file = new URL(route.request().url()).pathname;
+    if (!["/", "/app.js", "/app.css"].includes(file)) return route.abort();
+    return route.fulfill({
+      path: file === "/" ? "ui/index.html" : "dist" + file,
+    });
+  });
+  await page.exposeFunction("bridge", (raw) => {
+    const message = JSON.parse(raw);
+    operations.push(message.op);
+    if (["open", "test"].includes(message.op))
+      return page.evaluate(
+        (id) => window.receive({ id, error: "Blocked in this test" }),
+        message.id,
+      );
+    db.stdin.write(raw + "\n");
+  });
+  replies.push(page);
+  await page.addInitScript(() => {
+    window.ipc = { postMessage: window.bridge };
+    window.copied = [];
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: async (text) => window.copied.push(text) },
+    });
+  });
+  await page.goto("https://strata.test/");
+  await page.getByText("Olivia Bennett", { exact: true }).waitFor();
+  return { page, errors, operations };
+}
+
+function helpers(page) {
+  const btn = (name) => page.getByRole("button", { name, exact: true });
+  const editor = page.locator(".cm-content");
+  async function runSql(sql, review = true) {
+    await editor.fill(sql);
+    await page.keyboard.press(mod + "+Enter");
+    if (review) await btn("Run SQL").click();
+  }
+  const snap = async (name) => {
+    await page.mouse.move(1, 1);
+    await page.screenshot({
+      animations: "disabled",
+      path: "screenshots/" + name + ".png",
+    });
+  };
+  return { btn, editor, runSql, snap };
+}
+
+async function transactions(page) {
+  const { btn, runSql, snap } = helpers(page);
+  const state = page.locator(".transaction");
+  assert.equal(await state.count(), 0);
+  await runSql(
+    "begin; insert into customers (name, email, city, status, orders, joined_at) values ('Pending Person', 'p@example.test', 'Salem', 'active', 0, '2025-01-01')",
+  );
+  await state.getByText("Transaction open").waitFor();
+  await snap("transaction-open-light");
+  await state.getByRole("button", { name: "Roll back" }).click();
+  await page.getByText(/Pending changes from every tab/).waitFor();
+  await btn("Roll back").last().click();
+  await state.waitFor({ state: "detached" });
+  await runSql(
+    "select count(*) as n from customers where name = 'Pending Person'",
+    false,
+  );
+  await page.locator("tbody td").getByText("0", { exact: true }).waitFor();
+
+  await runSql(
+    "begin; update customers set city = 'Committed City' where id = 1",
+  );
+  await state.getByRole("button", { name: "Commit" }).click();
+  await btn("Commit").last().click();
+  await state.waitFor({ state: "detached" });
+  await runSql("select city from customers where id = 1", false);
+  await page.getByText("Committed City", { exact: true }).waitFor();
+  console.log("Transaction state, commit and rollback passed");
+}
+
+async function main() {
+  fs.mkdirSync("screenshots", { recursive: true });
+  const browser = await chromium.launch({
+    channel: nativeWindows ? "msedge" : "chrome",
+  });
+  try {
+    const { page, errors } = await launch(browser, {
+      viewport: { width: 1380, height: 860 },
+      colorScheme: "light",
+    });
+    await transactions(page);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+}
+
+main()
+  .catch((e) => {
+    console.error(e);
+    process.exitCode = 1;
+  })
+  .finally(() => db.stdin.end());

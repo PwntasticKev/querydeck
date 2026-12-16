@@ -113,6 +113,7 @@ fn browse_and_edit_remote_tables() {
         exercise_columns(engine, &mut request);
         exercise_paging(engine, &mut request);
         exercise_actions(engine, &mut request);
+        exercise_transaction(engine, &mut request);
         if engine == "postgres" {
             exercise_stream(&mut request);
         }
@@ -161,6 +162,46 @@ fn browse_and_edit_remote_tables() {
             &json!({"id":88,"db":engine,"op":"close"}).to_string(),
             |_| {},
         );
+    }
+}
+
+// Probes must report the session's state without opening or ending one.
+fn exercise_transaction(engine: &str, request: &mut impl FnMut(Value) -> Value) {
+    let mut send = |action: Value| {
+        let result = request(action);
+        assert!(result["error"].is_null(), "{engine} returned {result}");
+        result["data"].clone()
+    };
+    let state = json!({"op":"transaction"});
+    let query = |sql: &str| json!({"op":"query","sql":sql});
+    let count = query("SELECT count(*) FROM notes WHERE body = 'pending'");
+    let insert = query("INSERT INTO notes (account, id, body) VALUES (9, 9, 'pending')");
+    assert_eq!(send(state.clone())["state"], "none", "{engine}");
+    assert_eq!(send(state.clone())["state"], "none", "{engine}");
+    send(query("BEGIN"));
+    send(insert.clone());
+    assert_eq!(send(state.clone())["state"], "open", "{engine}");
+    assert_eq!(send(state.clone())["state"], "open", "{engine}");
+    let ended = send(json!({"op":"endtransaction","commit":false}));
+    assert_eq!(ended["state"], "none", "{engine}");
+    assert_eq!(send(count.clone())["rows"][0][0], "0", "{engine}");
+    send(query("BEGIN"));
+    send(insert);
+    let ended = send(json!({"op":"endtransaction","commit":true}));
+    assert_eq!(ended["state"], "none", "{engine}");
+    assert_eq!(send(count)["rows"][0][0], "1", "{engine}");
+    send(query("DELETE FROM notes WHERE account = 9"));
+    if engine == "postgres" {
+        send(query("BEGIN"));
+        assert!(request(query("SELECT 1/0"))["error"].is_string());
+        assert_eq!(request(state.clone())["data"]["state"], "failed");
+        let ended = request(json!({"op":"endtransaction","commit":false}));
+        assert_eq!(ended["data"]["state"], "none", "{ended}");
+    } else {
+        send(query("SET autocommit = 0"));
+        assert_eq!(send(state.clone())["state"], "open");
+        send(query("SET autocommit = 1"));
+        assert_eq!(send(state)["state"], "none");
     }
 }
 

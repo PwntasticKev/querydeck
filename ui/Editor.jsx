@@ -16,6 +16,7 @@ import { formatSql } from "./format.mjs";
 import { Square, ListTree, History, AlignLeft, FolderOpen } from "lucide-react";
 import { Icon } from "./shared";
 import { schemaExtension } from "./editorSchema.mjs";
+import { TransactionState } from "./Transaction";
 const colors = HighlightStyle.define([
   { tag: tags.keyword, color: "var(--keyword)" },
   { tag: tags.string, color: "var(--string)" },
@@ -53,6 +54,7 @@ export function Editor({
   onHistory,
   onFiles,
   onError,
+  onEndTransaction,
 }) {
   const [selected, setSelected] = useState(
     () => tab.editor.current?.state.selection.main.empty === false,
@@ -249,6 +251,13 @@ export function Editor({
             }
           />
           <div className="spacer" />
+          {!profile.retired && (
+            <TransactionState
+              state={profile.transaction}
+              busy={tab.busy}
+              onEnd={onEndTransaction}
+            />
+          )}
           <span className="target">
             <i className={profile.retired ? "dot off" : "dot"} />
             <span className="wide">{profile.engine}</span>

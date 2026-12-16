@@ -1,0 +1,84 @@
+import React from "react";
+import { CircleDot, CircleAlert, Check, Undo2 } from "lucide-react";
+import { call } from "./ipc";
+import { endMessage, normalizeState, visibleState } from "./transaction.mjs";
+import "./transaction.css";
+
+// Reads the session's state without changing it. Failures leave the state
+// unknown rather than interrupting the workflow that triggered the check.
+export async function probeTransaction(db) {
+  try {
+    return normalizeState((await call("transaction", { db })).data.state);
+  } catch {
+    return "unknown";
+  }
+}
+
+export function useTransactions({
+  profiles,
+  setProfiles,
+  modal,
+  error,
+  refresh,
+}) {
+  function store(db, transaction) {
+    setProfiles((list) =>
+      list.map((p) => (p.id === db ? { ...p, transaction } : p)),
+    );
+  }
+  async function track(db) {
+    store(db, await probeTransaction(db));
+  }
+  function end(db, commit) {
+    const p = profiles.find((x) => x.id === db);
+    if (!p) return;
+    modal({
+      message: endMessage(p.name, commit, p.transaction),
+      label: commit ? "Commit" : "Roll back",
+      action: async () => {
+        try {
+          const { data } = await call("endtransaction", { db, commit });
+          store(db, normalizeState(data.state));
+        } catch (e) {
+          await track(db);
+          return error(e.message);
+        }
+        await refresh(db);
+      },
+    });
+  }
+  return { track, end };
+}
+
+export function TransactionState({ state, busy, onEnd }) {
+  if (!visibleState(state)) return null;
+  const failed = state === "failed";
+  return (
+    <span className={"transaction " + state} role="status">
+      {failed ? <CircleAlert size={14} /> : <CircleDot size={14} />}
+      <span className="wide">
+        {failed ? "Transaction failed" : "Transaction open"}
+      </span>
+      {!failed && (
+        <button
+          type="button"
+          disabled={busy}
+          title="Commit the transaction shared by this connection's tabs"
+          onClick={() => onEnd(true)}
+        >
+          <Check size={14} />
+          Commit
+        </button>
+      )}
+      <button
+        type="button"
+        disabled={busy}
+        title="Roll back the transaction shared by this connection's tabs"
+        onClick={() => onEnd(false)}
+      >
+        <Undo2 size={14} />
+        Roll back
+      </button>
+    </span>
+  );
+}

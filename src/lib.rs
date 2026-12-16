@@ -10,6 +10,8 @@ mod remote_cancel;
 mod row;
 mod schema;
 mod server;
+mod session;
+pub use session::Transaction;
 #[derive(Serialize)]
 struct Page {
     #[serde(flatten)]

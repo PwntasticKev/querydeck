@@ -39,6 +39,7 @@ jobs:
           cargo build --locked --bin fixture
           mkdir -p screenshots
           node tests/ui.cjs
+          node tests/tier1-ui.cjs
       - name: Update helper policy tests
         run: bash macos/test-update.sh
       - if: failure()

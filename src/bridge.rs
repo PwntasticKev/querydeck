@@ -36,6 +36,10 @@ enum Action {
     },
     Sample,
     Catalog,
+    Transaction,
+    EndTransaction {
+        commit: bool,
+    },
     Scope,
     Columns {
         table: String,
@@ -166,6 +170,8 @@ fn handle(slot: &mut Option<Database>, action: Action, cancel: &Canceller, id: u
     Ok(match action {
         Action::Scope => json!(db.scope()?),
         Action::Catalog => db.catalog()?.into_json(),
+        Action::Transaction => json!({"state": db.transaction()?}),
+        Action::EndTransaction { commit } => json!({"state": db.end_transaction(commit)?}),
         Action::Columns { table } => db.columns(&table)?.into_json(),
         Action::Page {
             table,
