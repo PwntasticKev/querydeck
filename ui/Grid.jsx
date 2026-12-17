@@ -50,16 +50,22 @@ function typeIcon(name, rows, i, keys) {
   if (/^\d{4}-\d\d-\d\d/.test(v)) return CalendarDays;
   return CaseSensitive;
 }
-function renderCell(index, name, value, edit, keyDown) {
+function renderCell(index, name, value, edit, keyDown, selectable) {
   const status =
     name === "status" && ["active", "pending", "inactive"].includes(value);
   return (
     <td
       key={index}
-      tabIndex={edit ? 0 : undefined}
+      tabIndex={edit ? 0 : selectable ? -1 : undefined}
       data-editable={edit ? "" : undefined}
-      title={edit ? "Click to edit · " + (value ?? "null") : (value ?? "null")}
-      onClick={edit}
+      title={
+        edit
+          ? (selectable ? "Double-click to edit · " : "Click to edit · ") +
+            (value ?? "null")
+          : (value ?? "null")
+      }
+      onClick={selectable ? undefined : edit}
+      onDoubleClick={selectable ? edit : undefined}
       onKeyDown={edit ? keyDown : undefined}
     >
       {value === null ? (
@@ -85,7 +91,8 @@ const Row = React.memo(function Row({
   begin,
   editor,
   rename,
-  rowAction,
+  select,
+  selected,
 }) {
   const pairs = keyPairs(row, columns, keys);
   const keysOk = editable && keysEditable(pairs);
@@ -103,19 +110,33 @@ const Row = React.memo(function Row({
     }
   }
   return (
-    <tr>
-      {rowAction ? (
+    <tr
+      aria-selected={select ? selected : undefined}
+      onClick={
+        select
+          ? (e) => {
+              if (
+                !e.target.closest(".editing") &&
+                window.getSelection()?.isCollapsed !== false
+              ) {
+                e.target.closest("td")?.focus({ preventScroll: true });
+                select(row);
+              }
+            }
+          : undefined
+      }
+    >
+      {select ? (
         <td
           role="button"
           tabIndex={0}
           className="row-number"
-          title="Duplicate or delete row"
-          aria-label={"Row actions " + number}
-          onClick={() => rowAction({ row })}
+          title="Select row · Right-click for actions"
+          aria-label={"Select row " + number}
           onKeyDown={(e) => {
             if ((e.key === "Enter" || e.key === " ") && !e.repeat) {
               e.preventDefault();
-              rowAction({ row });
+              select(row);
             }
           }}
         >
@@ -129,7 +150,14 @@ const Row = React.memo(function Row({
         if (editor && column === editing)
           return <Inline key={i} editor={editor} />;
         const canEdit = keysOk && !keys.includes(column) && !isBinary(value);
-        return renderCell(i, column, value, canEdit ? edit : null, keyDown);
+        return renderCell(
+          i,
+          column,
+          value,
+          canEdit ? edit : null,
+          keyDown,
+          select,
+        );
       })}
       {alter && (
         <td>
@@ -248,7 +276,12 @@ function Results({
   // Only a verified source names a table for SQL INSERT copies.
   const copyTarget =
     tab.kind === "table" || tab.source ? grid?.target : undefined;
+  const [selected, select] = useState(null);
+  useLayoutEffect(() => select(null), [grid, schema, filter]);
   const cells = useCellTools({
+    select: fullTable ? select : null,
+    selected,
+    change: fullTable && keys.length && !editor.draft ? setAction : null,
     rows: displayed,
     columns,
     engine,
@@ -541,6 +574,9 @@ function Results({
               {/* Keep the old page inert during a load without rebuilding each cell. */}
               <tbody
                 inert={!!busy}
+                onCopy={fullTable ? cells.onCopy : undefined}
+                onPaste={fullTable ? cells.onPaste : undefined}
+                onKeyDown={fullTable ? cells.onKeyDown : undefined}
                 onContextMenu={schema ? undefined : cells.onContextMenu}
               >
                 {displayed.map((row, index) => (
@@ -555,11 +591,8 @@ function Results({
                     begin={editor.begin}
                     editor={editor.draft?.row === row ? editor : null}
                     rename={setColumn}
-                    rowAction={
-                      tab.kind === "table" && keys.length > 0 && !schema
-                        ? setAction
-                        : null
-                    }
+                    select={fullTable ? select : null}
+                    selected={selected === row}
                   />
                 ))}
                 {alter && (
@@ -649,7 +682,9 @@ function Results({
             <PenLine size={13} />
             {tab.resultEdited
               ? "Saved · Rerun to refresh"
-              : "Click a cell to edit"}
+              : fullTable
+                ? "Double-click a cell to edit"
+                : "Click a cell to edit"}
           </span>
         ) : (
           <span>
@@ -665,7 +700,7 @@ function Results({
       {action && grid && (
         <RowChange
           tab={tab}
-          row={action.row}
+          {...action}
           connection={connection}
           close={() => setAction(null)}
           reload={() => load(offset)}
