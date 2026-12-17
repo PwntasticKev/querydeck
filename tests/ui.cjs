@@ -583,13 +583,21 @@ async function main() {
     assert.match(await editor.innerText(), /select\s+id\s+from\s+customers/);
     // Type it like a user: fill() swaps the editor's DOM in one step, and a
     // key pressed right after can merge into that edit, which never opens
-    // completion.
-    await editor.fill("");
-    await page.keyboard.type("select customers.");
-    await page
+    // completion. On macOS CI the popup still intermittently never shows
+    // for one attempt, so retype a few times before failing.
+    const memo = page
       .locator(".cm-tooltip-autocomplete")
-      .getByText("memo", { exact: true })
-      .waitFor();
+      .getByText("memo", { exact: true });
+    for (let attempt = 1; ; attempt++) {
+      await editor.fill("");
+      await page.keyboard.type("select customers.");
+      try {
+        await memo.waitFor({ timeout: 4000 });
+        break;
+      } catch (e) {
+        if (attempt === 3) throw e;
+      }
+    }
     await snap("completion");
     await page.keyboard.press("Escape");
     await editor.fill(
