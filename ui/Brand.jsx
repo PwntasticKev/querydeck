@@ -1,31 +1,86 @@
 import React from "react";
 import { Database } from "lucide-react";
-// Command: the SQL prompt rides above the deck.
+
 export function Mark({ size = 30 }) {
   return (
     <svg
       className="querydeck"
       xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 100 100"
+      viewBox="-62 -31 124 70"
       width={size}
-      height={size}
+      height={(size * 70) / 124}
       aria-hidden="true"
     >
-      <g fill="none" stroke="var(--brand)" strokeLinecap="round">
-        <path
-          d="M22 12 45 31 22 50M56 50H75"
-          strokeWidth="12"
-          strokeLinejoin="round"
-        />
-        <path d="M8 59Q15 70 27 70H73Q85 70 92 59" strokeWidth="10" />
-      </g>
-      <g fill="var(--brandAlt)">
-        <circle cx="28" cy="87" r="7" />
-        <circle cx="72" cy="87" r="7" />
+      <Skateboard />
+    </svg>
+  );
+}
+
+export function DesktopIcon({ size }) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 128 128"
+      width={size}
+      height={size}
+    >
+      <defs>
+        <pattern
+          id="checks"
+          width="32"
+          height="32"
+          patternUnits="userSpaceOnUse"
+          patternTransform="rotate(12 64 64)"
+        >
+          <rect width="32" height="32" fill="#352749" />
+          <path d="M0 0H16V16H0ZM16 16H32V32H16Z" fill="#49365f" />
+        </pattern>
+      </defs>
+      <rect x="4" y="4" width="120" height="120" rx="27" fill="url(#checks)" />
+      <g transform="translate(66 61) rotate(-36) scale(.94)">
+        <Skateboard />
       </g>
     </svg>
   );
 }
+
+function Skateboard() {
+  const ink = "#241820";
+  const paper = "#fff3d5";
+  return (
+    <g strokeLinejoin="round">
+      <path
+        fill={paper}
+        stroke={paper}
+        strokeWidth="10"
+        d="M-54-7C-54-20-44-26-30-23Q0-17 30-23C44-26 54-20 54-7V0Q53 13 38 15A10 10 0 1 1 25 16H-25A10 10 0 1 1-38 15Q-53 13-54 0Z"
+      />
+      <g stroke={ink} strokeWidth="5">
+        {[-32, 32].map((x) => (
+          <g key={x}>
+            <circle cx={x} cy="23" r="10" fill={paper} />
+            <circle cx={x} cy="23" r="3.5" fill={ink} stroke="none" />
+          </g>
+        ))}
+        <path fill="#ffb51b" d="M-54-7V0Q-53 16-31 16H31Q53 16 54 0V-7Z" />
+        <path
+          fill="#ff512b"
+          d="M-54-7C-54-20-44-26-30-23Q0-17 30-23C44-26 54-20 54-7Q54 9 31 9H-31Q-54 9-54-7Z"
+        />
+      </g>
+
+      <g transform="translate(-3 -6) skewX(-10) scale(1.15 .93)" fill={ink}>
+        <path d="M-9-10H-23Q-29-10-29-4V-2Q-29 2-24 3L-17 4V5H-29V10H-15Q-9 10-9 4V2Q-9-2-14-3L-21-4V-5H-9Z" />
+        <path
+          fillRule="evenodd"
+          d="M0-10H9Q15-10 15-4V4Q15 7 13 8L17 13H9L7 10H0Q-6 10-6 4V-4Q-6-10 0-10ZM1-4V4H8V-4Z"
+        />
+        <path d="M18-10H25V4H35V10H18Z" />
+      </g>
+    </g>
+  );
+}
+
 // Locally drawn engine marks. No external image requests at connection time.
 const marks = {
   SQLite: (
