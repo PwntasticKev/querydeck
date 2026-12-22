@@ -21,7 +21,7 @@ import React, {
 import { createRoot } from "react-dom/client";
 
 import { Updates } from "./Updates";
-import { storedProfiles, windows } from "./engines.mjs";
+import { savedUrl, storedProfiles, windows } from "./engines.mjs";
 import { sshRequest } from "./ssh.mjs";
 import { Editor } from "./Editor";
 import { Sidebar } from "./Sidebar";
@@ -123,6 +123,11 @@ function Workspace({ prefs, style, theme, side, children }) {
     </Preferences.Provider>
   );
 }
+// Credentials from this run, so a disconnected connection reopens in one
+// click. Memory only: passwords are never written to saved profiles.
+const sessionLogins = new Map();
+const loginKey = (p) => JSON.stringify([savedUrl(p), p.ca, p.ssh ?? null]);
+
 function App({ demo, first }) {
   const updateInfo = useSyncExternalStore(subscribe, () => release);
   const [profiles, setProfiles] = useState(() => [
@@ -138,6 +143,7 @@ function App({ demo, first }) {
   const { prefs, change: configure, theme, style } = usePreferences();
   const { side, toggle, dismiss, overlay } = useSidebar();
   const projectState = useProjects(profiles, update);
+  const [connecting, setConnecting] = useState(null);
   const [dialog, modal] = useState(null),
     [history, record] = useState([]);
   const tab = tabs.find((t) => t.id === active) ?? tabs.at(-1);
@@ -388,6 +394,7 @@ function App({ demo, first }) {
         ca: p.ca,
         ssh: sshRequest(p.ssh, secret),
       });
+      sessionLogins.set(id, { key: loginKey(p), url, secret });
       const next = {
         ...p,
         id,
@@ -533,6 +540,7 @@ function App({ demo, first }) {
           switchTo(tabs.filter((t) => t.db !== p.id).at(-1));
         setTabs((prev) => prev.filter((t) => t.db !== p.id));
         setProfiles((list) => list.filter((x) => x.id !== p.id));
+        sessionLogins.delete(p.id);
         if (p.id === "sample") save(SAMPLE_REMOVED, true);
         else
           save(
@@ -556,10 +564,31 @@ function App({ demo, first }) {
   function choose(p) {
     if (overlay) dismiss();
     if (!p.id) return add();
-    if (!p.tables) return modal({ connect: true, initial: p });
+    if (!p.tables) return reconnect(p);
     const previous = resume(route, tabs, p.id);
     if (previous) switchTo(previous);
     else open(p.id);
+  }
+  // One click connects with the saved details. The dialog opens only when
+  // the connection needs a password or the attempt fails.
+  async function reconnect(p) {
+    if (connecting) return;
+    let login = sessionLogins.get(p.id);
+    try {
+      if (login?.key !== loginKey(p)) login = { url: savedUrl(p), secret: "" };
+    } catch (e) {
+      return modal({ connect: true, initial: p, failure: e.message });
+    }
+    if (p.ssh?.auth === "password" && !login.secret)
+      return modal({ connect: true, initial: p });
+    setConnecting(p.id);
+    try {
+      await connect(p, login.url, login.secret);
+    } catch (e) {
+      modal({ connect: true, initial: p, failure: e.message ?? String(e) });
+    } finally {
+      setConnecting(null);
+    }
   }
   function travel(next) {
     if (!next) return;
@@ -671,6 +700,7 @@ function App({ demo, first }) {
             theme={theme === "dimmed" ? "dark" : theme}
             activeDb={profile.id}
             activeTable={tab?.table}
+            connecting={connecting}
             {...sidebar}
           />
         </>
@@ -798,6 +828,7 @@ function App({ demo, first }) {
       {dialog?.connect && (
         <Connect
           initial={dialog.initial}
+          failure={dialog.failure}
           onConnect={connect}
           onSave={
             dialog.editing

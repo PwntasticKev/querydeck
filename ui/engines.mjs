@@ -38,6 +38,13 @@ function serverUrl({ engine, host, port, user, database, tls }, password) {
 
 export { windows };
 
+// Reopens a saved profile without the dialog. Passwords are never stored, so
+// this works only for connections that need none; failures open the dialog.
+export function savedUrl(profile) {
+  if (profile.engine === "SQLite") return profile.path;
+  return serverUrl(profile, "");
+}
+
 export function connection(fields, provider, id, rds, onWindows = windows) {
   const { engine, name: providerName } = provider;
   const base = {

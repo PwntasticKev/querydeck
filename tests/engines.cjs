@@ -181,3 +181,21 @@ test("profiles store their project and environment and drop bad values", async (
   assert.equal(profile.project, "Storefront");
   assert.equal(profile.environment, "local");
 });
+
+test("saved profiles reopen without a stored password", async () => {
+  const { savedUrl } = await load();
+  assert.equal(savedUrl({ engine: "SQLite", path: "/tmp/a.db" }), "/tmp/a.db");
+  const url = new URL(
+    savedUrl({
+      engine: "PostgreSQL",
+      host: "db.example.invalid",
+      port: 5432,
+      user: "demo",
+      database: "sample",
+      tls: true,
+    }),
+  );
+  assert.equal(url.username, "demo");
+  assert.equal(url.password, "");
+  assert.equal(url.searchParams.get("sslmode"), "require");
+});
