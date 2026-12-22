@@ -51,8 +51,8 @@ export function Updates({ close, updateInfo, installed }) {
         ) : updateInfo.version ? (
           <p>
             QueryDeck {updateInfo.version} is downloaded and verified. It
-            installs by itself the next time you quit. Choose Install on quit to
-            see a message when it finishes.
+            installs by itself the next time you quit. Use the button below to
+            also see a message when it finishes.
           </p>
         ) : windows ? (
           <p>
