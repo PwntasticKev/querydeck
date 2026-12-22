@@ -1,4 +1,10 @@
-import React, { useState, useRef, useMemo, useLayoutEffect } from "react";
+import React, {
+  useState,
+  useRef,
+  useMemo,
+  useEffect,
+  useLayoutEffect,
+} from "react";
 import {
   SquareTerminal,
   ListFilter,
@@ -31,7 +37,8 @@ import {
   EyeOff,
 } from "lucide-react";
 import { Preferences, shortcut } from "./Preferences";
-import { call } from "./ipc";
+import { call, saved as setting, save } from "./ipc";
+import { layoutKey, readLayout, writeLayout } from "./gridLayout.mjs";
 import { Icon, EmptyState, workspaceScale } from "./shared";
 import { QueryColumns } from "./QueryColumns";
 import { RowChange } from "./RowChange";
@@ -303,9 +310,31 @@ function Results({
   );
   const [saved] = useState(() => tab.gridView.current);
   // Hidden by name, so a reload or another page keeps them hidden.
-  const [hiddenNames, setHidden] = useState(() => new Set(saved?.hidden ?? []));
+  // Tables remember their layout between sessions; query results don't,
+  // since their columns change with the SQL.
+  const remembered = tab.table ? layoutKey(tab.db, tab.table) : null;
+  const [stored] = useState(() =>
+    remembered ? readLayout(setting("gridLayout", {}), remembered) : null,
+  );
+  const [hiddenNames, setHidden] = useState(
+    () => new Set(saved?.hidden ?? stored?.hidden ?? []),
+  );
   // Column widths in pixels by name. Unset columns size themselves.
-  const [widths, setWidths] = useState(() => saved?.widths ?? {});
+  const [widths, setWidths] = useState(
+    () => saved?.widths ?? stored?.widths ?? {},
+  );
+  const firstLayout = useRef(true);
+  useEffect(() => {
+    if (firstLayout.current) return void (firstLayout.current = false);
+    if (!remembered) return;
+    save(
+      "gridLayout",
+      writeLayout(setting("gridLayout", {}), remembered, {
+        widths,
+        hidden: [...hiddenNames],
+      }),
+    );
+  }, [remembered, widths, hiddenNames]);
   function setWidth(name, px) {
     setWidths((prev) => {
       const next = { ...prev };
