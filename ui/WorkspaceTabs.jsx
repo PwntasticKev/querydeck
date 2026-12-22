@@ -40,6 +40,8 @@ export function WorkspaceTabs({
   change,
   showTabs,
   duplicate,
+  reopenTab,
+  canReopen,
 }) {
   const hint = useHints();
   const strip = useRef();
@@ -225,7 +227,7 @@ export function WorkspaceTabs({
             tabs={tabs}
             change={change}
             rename={() => setTool({ id: selected.id, rename: true })}
-            {...{ close, duplicate, closeTab }}
+            {...{ close, duplicate, closeTab, reopenTab, canReopen }}
           />
         ))}
     </>

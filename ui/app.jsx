@@ -35,6 +35,7 @@ import { call, save, saved, cancelRequest } from "./ipc";
 import { nextAnchor } from "./tableTools.mjs";
 import { candidate } from "./origin.mjs";
 import { duplicateProfile, editProfile } from "./profiles.mjs";
+import { rememberClosed, takeClosed } from "./closedTabs.mjs";
 import { useProjects } from "./useProjects";
 import { ProjectModals } from "./ProjectDialogs";
 import { WorkspaceTabs } from "./WorkspaceTabs";
@@ -139,6 +140,7 @@ function App({ demo, first }) {
   const [tabs, setTabs] = useState(first ? [first] : []),
     [route, navigate] = useState(() => visit(undefined, first?.id));
   const runNumber = useRef(0);
+  const [closed, setClosed] = useState([]);
   const [emptyDb, setEmptyDb] = useState("sample");
   const active = route.current;
   const select = (id) => navigate((previous) => visit(previous, id));
@@ -437,6 +439,13 @@ function App({ demo, first }) {
         })
       )
         return error("The tabs changed. Review them and try again.");
+      setClosed((stack) =>
+        rememberClosed(
+          stack,
+          tabs,
+          plan.closing.map((t) => live.get(t.id)),
+        ),
+      );
       if (ids.has(tab?.id)) {
         const next =
           tabs.find((t) => t.id === plan.next?.id) ??
@@ -450,6 +459,31 @@ function App({ demo, first }) {
       setTabs((prev) => prev.filter((t) => !ids.has(t.id)));
     },
   });
+  // Brings back the most recently closed tab whose connection is open.
+  function reopenTab() {
+    const connected = (db) => !!profiles.find((p) => p.id === db)?.tables;
+    const { entry, rest } = takeClosed(closed, connected);
+    if (!entry) {
+      if (closed.length)
+        error("Reconnect to reopen the tabs you closed on that connection.");
+      return;
+    }
+    setClosed(rest);
+    if (entry.table) return open(entry.db, entry.table, entry.kind);
+    const t = {
+      ...query(entry.db, entry.sql),
+      title: entry.title,
+      savedSql: entry.savedSql,
+      pinned: entry.pinned,
+    };
+    setTabs((prev) => [
+      ...prev.slice(0, entry.index),
+      t,
+      ...prev.slice(entry.index),
+    ]);
+    select(t.id);
+    if (overlay) dismiss();
+  }
   function closeTab(t, mode = "one") {
     if (mode === "one" && t.busy)
       return error("Wait for this request to finish before closing its tab.");
@@ -638,6 +672,7 @@ function App({ demo, first }) {
     dismiss,
     openTab: () => (profile.tables ? open(profile.id) : choose(profile)),
     closeTab: () => tab && closeTab(tab),
+    reopenTab,
     activate: (i) => switchTo(tabs[i]),
     history: () => showHistory(),
     cancel: () => tab?.requestId && cancelQuery(),
@@ -727,7 +762,9 @@ function App({ demo, first }) {
             open,
             closeTab,
             add,
+            reopenTab,
           }}
+          canReopen={closed.length > 0}
           switchTo={switchTo}
           lastTitle={sidebar.lastTitle}
           choose={choose}

@@ -10,7 +10,7 @@
     "start": "npm run build && cargo run",
     "benchmark:workflows": "npm run build && cargo build --offline --locked -j 4 --bin fixture && node tests/workflows.cjs",
     "benchmark": "npm run build && cargo build --offline --locked -j 4 --bin fixture && node tests/bench.cjs",
-    "test:unit": "node --test tests/relationSql.cjs tests/importTable.cjs tests/preferences.cjs tests/bulk.cjs tests/tab-order.cjs tests/navigation.cjs tests/review.cjs tests/outline.cjs tests/origin.cjs tests/engines.cjs tests/ssh.cjs tests/profiles.cjs tests/projects.cjs tests/release.cjs tests/format.cjs tests/rows.cjs tests/row-selection.cjs tests/schema.cjs tests/table-tools.cjs tests/set-version.cjs tests/transaction.cjs tests/copy.cjs tests/schema-switch.cjs tests/cell-range.cjs tests/grid-layout.cjs"
+    "test:unit": "node --test tests/relationSql.cjs tests/importTable.cjs tests/preferences.cjs tests/bulk.cjs tests/tab-order.cjs tests/navigation.cjs tests/review.cjs tests/outline.cjs tests/origin.cjs tests/engines.cjs tests/ssh.cjs tests/profiles.cjs tests/projects.cjs tests/release.cjs tests/format.cjs tests/rows.cjs tests/row-selection.cjs tests/schema.cjs tests/table-tools.cjs tests/set-version.cjs tests/transaction.cjs tests/copy.cjs tests/schema-switch.cjs tests/cell-range.cjs tests/grid-layout.cjs tests/closed-tabs.cjs"
   },
   "type": "commonjs",
   "dependencies": {
