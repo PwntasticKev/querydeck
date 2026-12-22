@@ -87,6 +87,7 @@ export function useCellTools({
   exactFilter,
   select,
   selectAll,
+  selectCells,
   clear,
   change,
 }) {
@@ -157,7 +158,10 @@ export function useCellTools({
       if (key === "a") {
         e.preventDefault();
         window.getSelection()?.removeAllRanges();
-        selectAll();
+        // From a cell select every cell, like a spreadsheet. From a row
+        // number or heading select every row.
+        if (selectCells && e.target.closest("td")?.cellIndex > 0) selectCells();
+        else selectAll();
       }
       // The native Copy command can stay disabled without selected text, so
       // handle the shortcut here. onCopy still serves the Edit menu.

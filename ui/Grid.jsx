@@ -658,6 +658,14 @@ function Results({
     table: fullTable,
     select,
     selectAll,
+    // Every cell on the page, for Ctrl+A from a cell.
+    selectCells: () =>
+      displayed.length &&
+      columns.length &&
+      chooseCells({
+        anchor: [0, 0],
+        focus: [displayed.length - 1, columns.length - 1],
+      }),
     clear,
     picked,
     range,
