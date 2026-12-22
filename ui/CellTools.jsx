@@ -13,6 +13,7 @@ import {
   Hash,
   SquareCode,
   Filter,
+  FilterX,
 } from "lucide-react";
 import { ContextMenu } from "./ContextMenu";
 import { Icon } from "./shared";
@@ -345,6 +346,20 @@ export function useCellTools({
                         : "Filter table to this value"}
                   </button>
                 )}
+              {!menu.block && filterTo && exactFilter && (
+                <button
+                  disabled={isBinary(menu.value)}
+                  onClick={() => {
+                    setMenu(null);
+                    filterTo(menu.column, menu.value, true);
+                  }}
+                >
+                  <FilterX />
+                  {menu.value === null
+                    ? "Hide rows where it is null"
+                    : "Exclude this value"}
+                </button>
+              )}
               <hr />
             </>
           )}

@@ -3,6 +3,7 @@ import { Modal } from "./shared";
 export function viewLabel({ filter, sort }) {
   const op = {
     equals: "=",
+    notequals: "≠",
     contains: "contains",
     null: "is null",
     notnull: "is not null",
@@ -12,7 +13,7 @@ export function viewLabel({ filter, sort }) {
       [
         filter.column,
         op[filter.op],
-        ...(["equals", "contains"].includes(filter.op)
+        ...(["equals", "notequals", "contains"].includes(filter.op)
           ? [JSON.stringify(filter.value)]
           : []),
       ].join(" "),
@@ -29,7 +30,7 @@ export function TableView({ tab, connection, apply, close }) {
   const [order, sortBy] = useState(sort?.column ?? "");
   const [direction, setDirection] = useState(sort?.desc ? "desc" : "asc");
   const [error, fail] = useState("");
-  const needsValue = op === "contains" || op === "equals";
+  const needsValue = ["contains", "equals", "notequals"].includes(op);
   const options = tab.grid.columns.map((name) => (
     <option key={name} value={name}>
       {name}
@@ -84,6 +85,7 @@ export function TableView({ tab, connection, apply, close }) {
             >
               <option value="contains">Contains</option>
               <option value="equals">Equals</option>
+              <option value="notequals">Does not equal</option>
               <option value="null">Is null</option>
               <option value="notnull">Is not null</option>
             </select>

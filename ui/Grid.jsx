@@ -631,15 +631,15 @@ function Results({
   const alter = schema && tab.kind === "table" && grid && !busy;
   // Narrow to rows holding a value. Tables filter in the database through
   // the table view, so every page is searched. Results filter loaded rows.
-  async function filterTo(column, value) {
+  async function filterTo(column, value, exclude = false) {
     if (table) {
       if (busy) return;
       const message = await applyView({
         target: grid.target,
         filter:
           value === null
-            ? { column, op: "null", value: "" }
-            : { column, op: "equals", value },
+            ? { column, op: exclude ? "notnull" : "null", value: "" }
+            : { column, op: exclude ? "notequals" : "equals", value },
         sort: tab.browse?.sort,
       });
       if (message) error(message);
