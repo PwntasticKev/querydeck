@@ -42,6 +42,7 @@ import { useStableHandlers } from "./stable";
 import { useTransactions } from "./Transaction";
 import { disconnectNote } from "./transaction.mjs";
 import { SchemaPicker } from "./SchemaPicker";
+import { TextMenu } from "./TextMenu";
 import "./style.css";
 import "./studio.css";
 import { Preferences, usePreferences } from "./Preferences";
@@ -809,6 +810,7 @@ function App({ demo, first }) {
           </div>
         )}
       </main>
+      <TextMenu error={error} />
       {dialog?.updates && (
         <Updates
           updateInfo={updateInfo}

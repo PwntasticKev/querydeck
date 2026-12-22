@@ -21,6 +21,7 @@ import { Square, ListTree, History, AlignLeft, FolderOpen } from "lucide-react";
 import { Icon } from "./shared";
 import { schemaExtension } from "./editorSchema.mjs";
 import { TransactionState } from "./Transaction";
+import { EditorMenu, editorMenuTarget } from "./EditorMenu";
 const colors = HighlightStyle.define([
   { tag: tags.keyword, color: "var(--keyword)" },
   { tag: tags.string, color: "var(--string)" },
@@ -155,6 +156,7 @@ export function Editor({
   }
   const [cursor, follow] = useState(null);
   const [request, review] = useState(null);
+  const [menu, setMenu] = useState(null);
 
   // Cached per catalog array, engine and connection: switching tabs or
   // re-rendering on keystrokes reuses it; a catalog refresh rebuilds it.
@@ -227,7 +229,8 @@ export function Editor({
     });
     editor.focus();
   }
-  function run(mode = "default") {
+  // `reviewed` asks Run current to show the write review like other runs.
+  function run(mode = "default", reviewed = false) {
     if (tab.busy || request) return;
     if (profile.retired) return onReconnect();
     const { state } = view.current;
@@ -254,7 +257,7 @@ export function Editor({
     }
     if (!text.trim()) return;
     // Run current is a deliberate, single-statement chord: skip the review.
-    const reason = mode === "current" ? null : reviewReason(text);
+    const reason = mode === "current" && !reviewed ? null : reviewReason(text);
     if (!reason) return onRun(text);
     const pending = {
       reason,
@@ -385,7 +388,19 @@ export function Editor({
           </span>
         </div>
         <div className="editor-body">
-          <div ref={box} {...codeProps(options)} />
+          <div
+            ref={box}
+            {...codeProps(options)}
+            onContextMenu={(e) => setMenu(editorMenuTarget(e, view.current))}
+            onKeyDown={(e) => {
+              if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+                const editor = view.current;
+                const at = editor.coordsAtPos(editor.state.selection.main.head);
+                e.preventDefault();
+                setMenu({ x: at?.left ?? 0, y: at?.bottom ?? 0 });
+              }
+            }}
+          />
           {cursor !== null && (
             <Outline
               sql={view.current.state.doc.toString()}
@@ -401,6 +416,18 @@ export function Editor({
         </div>
       </section>
       <QueryDivider closed={closed} setClosed={setClosed} />
+      {menu && (
+        <EditorMenu
+          target={menu}
+          editor={view.current}
+          close={() => setMenu(null)}
+          run={run}
+          busy={tab.busy}
+          prettify={prettify}
+          outline={() => follow(view.current.state.selection.main)}
+          error={onError}
+        />
+      )}
       {request && (
         <Review
           request={request}
