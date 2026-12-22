@@ -28,6 +28,7 @@ import {
   SearchX,
   FilterX,
   ArrowLeftToLine,
+  EyeOff,
 } from "lucide-react";
 import { Preferences, shortcut } from "./Preferences";
 import { call } from "./ipc";
@@ -58,18 +59,13 @@ import {
 } from "./cellRange.mjs";
 import { useCellDrag } from "./cellDrag";
 import { HeaderMenu } from "./HeaderMenu";
+import { Tally } from "./Tally";
 import { useStableHandlers } from "./stable";
 import { pageSize } from "./tableTools.mjs";
 import { PageNumber } from "./PageNumber";
 import { useCellTools, CopyRows } from "./CellTools";
 import { StructureDetails } from "./StructureDetails";
 const none = [];
-const numberText = new Intl.NumberFormat(undefined, {
-  maximumFractionDigits: 4,
-});
-function formatNumber(n) {
-  return numberText.format(n);
-}
 // Props for one row's slice of the cell rectangle. Rows outside it get
 // none, so memoized rows skip re-rendering while the block moves.
 function rowSpan(box, index) {
@@ -264,6 +260,8 @@ function Results({
     tab.gridView.current?.edit ? { choose: true } : null,
   );
   const [saved] = useState(() => tab.gridView.current);
+  // Hidden by name, so a reload or another page keeps them hidden.
+  const [hiddenNames, setHidden] = useState(() => new Set(saved?.hidden ?? []));
   const [requestedPage, setPage] = useState(saved?.page ?? 0);
   const scroll = useRef(null);
   function turn(next) {
@@ -288,11 +286,12 @@ function Results({
         filter,
         sort: savedSort,
         page: requestedPage,
+        hidden: [...hiddenNames],
         top: node.scrollTop,
         left: node.scrollLeft,
       };
     };
-  }, [tab.gridView, schema, filter, savedSort, requestedPage]);
+  }, [tab.gridView, schema, filter, savedSort, requestedPage, hiddenNames]);
   const { table, fields = none, offset = 0, grid, ms, busy } = tab;
   const keys = useMemo(
     () => fields.filter((r) => r[2] === "1").map((r) => r[0]),
@@ -336,6 +335,20 @@ function Results({
     () => columns.map((name, i) => typeIcon(name, rows, i, keys)),
     [columns, rows, keys],
   );
+  const hidden = useMemo(
+    () =>
+      new Set(
+        schema
+          ? []
+          : columns.flatMap((name, i) => (hiddenNames.has(name) ? [i] : [])),
+      ),
+    [columns, hiddenNames, schema],
+  );
+  const shown = useMemo(
+    () => columns.flatMap((_, i) => (hidden.has(i) ? [] : [i])),
+    [columns, hidden],
+  );
+  const tableId = "grid-" + React.useId().replace(/[^\w-]/g, "");
   const page = Math.min(
     requestedPage,
     Math.max(0, Math.ceil(visible.length / pageSize) - 1),
@@ -396,46 +409,63 @@ function Results({
     },
   });
   // Arrow keys walk the cells. Shift grows the block from where it started.
+  // Arrows walk the cells, Home and End go to the row's ends, Page keys
+  // move a screenful, and Ctrl (Cmd) jumps to the edge. Shift grows the
+  // block from where it started, like a spreadsheet.
   function arrows(e) {
+    const jump = e.ctrlKey || e.metaKey;
+    const body = scroll.current?.querySelector("tbody");
+    const pageRows = Math.max(
+      1,
+      Math.floor(
+        (scroll.current?.clientHeight ?? 0) /
+          (body?.rows[0]?.offsetHeight || 33),
+      ) - 1,
+    );
+    const far = Infinity;
     const steps = {
-      ArrowUp: [-1, 0],
-      ArrowDown: [1, 0],
-      ArrowLeft: [0, -1],
-      ArrowRight: [0, 1],
+      ArrowUp: [jump ? -far : -1, 0],
+      ArrowDown: [jump ? far : 1, 0],
+      ArrowLeft: [0, jump ? -far : -1],
+      ArrowRight: [0, jump ? far : 1],
+      Home: jump ? [-far, -far] : [0, -far],
+      End: jump ? [far, far] : [0, far],
+      PageUp: [-pageRows, 0],
+      PageDown: [pageRows, 0],
     };
     const step = steps[e.key];
     const cell = e.target.closest?.("tbody td");
-    if (!step || !cell || e.altKey || e.metaKey || e.ctrlKey) return false;
+    if (!step || !cell || e.altKey) return false;
     if (e.target.closest(".editing")) return false;
     const r = cell.parentElement.sectionRowIndex;
-    if (r < 0 || r >= displayed.length || !columns.length) return false;
+    if (r < 0 || r >= displayed.length || !shown.length) return false;
     e.preventDefault();
-    const body = scroll.current.querySelector("tbody");
     // Row numbers walk up and down; Right steps into the first cell.
     if (cell.cellIndex === 0 && !range && step[1] <= 0) {
       const to = Math.max(0, Math.min(displayed.length - 1, r + step[0]));
       body.rows[to]?.cells[0]?.focus();
       return true;
     }
-    const here = range ?? startRange([r, Math.max(0, cell.cellIndex - 1)]);
+    const start = cell.cellIndex > 0 ? cell.cellIndex - 1 : shown[0];
+    const here = range ?? startRange([r, start]);
     const next =
       range || cell.cellIndex > 0
-        ? moveFocus(here, ...step, displayed.length, columns.length, e.shiftKey)
+        ? moveFocus(here, ...step, displayed.length, shown, e.shiftKey)
         : here;
     chooseCells(next);
     const [nr, nc] = next.focus;
     body.rows[nr]?.cells[nc + 1]?.focus();
     return true;
   }
-  const cellsPicked = cellCount(range);
+  const cellsPicked = cellCount(range, hidden);
   const tally = useMemo(
     () =>
-      range && cellCount(range) > 1
-        ? summarize(rangeValues(range, displayed))
+      range && cellCount(range, hidden) > 1
+        ? summarize(rangeValues(range, displayed, hidden))
         : null,
     // `displayed` is sliced each render; the range resets when it changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [range],
+    [range, hidden],
   );
   const selectAll = () => setSelection(allRows(visible));
   const everyRow = picked.length > 0 && picked.length === visible.length;
@@ -446,6 +476,7 @@ function Results({
     clear,
     picked,
     range,
+    hidden,
     clearRange: () => setCells(null),
     change: fullTable && keys.length && !editor.draft ? setAction : null,
     rows: displayed,
@@ -735,7 +766,15 @@ function Results({
           </EmptyState>
         ) : (
           <>
+            {hidden.size > 0 && (
+              <style>
+                {[...hidden]
+                  .map((i) => `#${tableId} > * > tr > :nth-child(${i + 2})`)
+                  .join(",") + "{display:none}"}
+              </style>
+            )}
             <table
+              id={tableId}
               onCopy={schema ? undefined : cells.onCopy}
               onPaste={fullTable ? cells.onPaste : undefined}
               onKeyDown={
@@ -991,13 +1030,20 @@ function Results({
             ? " · " + cellsPicked.toLocaleString() + " cells"
             : ""}
         </span>
-        {tally?.sum !== undefined && (
-          <span
+        {tally && <Tally tally={tally} copy={cells.copy} />}
+        {hidden.size > 0 && (
+          <button
             className="cell-tally"
-            title="Sum and average of the selected numbers"
+            title={
+              "Hidden: " +
+              [...hidden].map((i) => columns[i]).join(", ") +
+              ". Click to show them."
+            }
+            onClick={() => setHidden(new Set())}
           >
-            Sum {formatNumber(tally.sum)} · Avg {formatNumber(tally.average)}
-          </span>
+            <EyeOff size={13} />
+            {hidden.size} hidden · Show all
+          </button>
         )}
         {!table && visible.length > pageSize && (
           <>
@@ -1076,6 +1122,16 @@ function Results({
           }}
           pageOnly={!!table}
           values={visible.map((row) => row[header.i])}
+          hide={
+            shown.length > 1
+              ? () => {
+                  setCells(null);
+                  setHidden((prev) => new Set([...prev, header.name]));
+                }
+              : null
+          }
+          hiddenCount={hidden.size}
+          showAll={() => setHidden(new Set())}
           engine={engine}
           copy={cells.copy}
           error={error}

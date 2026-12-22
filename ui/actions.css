@@ -188,8 +188,23 @@
 .grid tbody td:not(.row-number):focus:not(:focus-visible) {
   outline: none;
 }
-.cell-tally {
+.grid footer .cell-tally {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 10px;
+  padding: 3px 8px;
   color: var(--sub);
-  margin-left: 12px;
   font-variant-numeric: tabular-nums;
+}
+.grid footer .cell-tally:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.tally-menu kbd {
+  font-variant-numeric: tabular-nums;
+}
+.menu-gap {
+  display: inline-block;
+  width: 16px;
 }

@@ -8,6 +8,8 @@ import {
   List,
   Brackets,
   Search,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import { ContextMenu } from "./ContextMenu";
 import { inList } from "./cellRange.mjs";
@@ -30,6 +32,9 @@ export function HeaderMenu({
   error,
   selectColumn,
   filterRows,
+  hide,
+  hiddenCount,
+  showAll,
 }) {
   const sorted = sort?.i === i ? sort.sign : 0;
   const scope = pageOnly ? " this page" : "";
@@ -93,6 +98,16 @@ export function HeaderMenu({
         Copy as IN list
       </button>
       <hr />
+      <button disabled={!hide} onClick={act(() => hide())}>
+        <EyeOff />
+        Hide column
+      </button>
+      {hiddenCount > 0 && (
+        <button onClick={act(showAll)}>
+          <Eye />
+          Show {hiddenCount} hidden {hiddenCount === 1 ? "column" : "columns"}
+        </button>
+      )}
       <button onClick={act(filterRows)}>
         <Search />
         {pageOnly ? "Find on page…" : "Filter rows…"}

@@ -23,10 +23,13 @@ export function bounds(range) {
   };
 }
 
-export function cellCount(range) {
+// Cells on screen in the block; hidden columns don't count.
+export function cellCount(range, hidden) {
   if (!range) return 0;
   const b = bounds(range);
-  return (b.bottom - b.top + 1) * (b.right - b.left + 1);
+  let width = b.right - b.left + 1;
+  for (const i of hidden ?? []) if (i >= b.left && i <= b.right) width--;
+  return (b.bottom - b.top + 1) * width;
 }
 
 export function inRange(range, row, column) {
@@ -43,30 +46,28 @@ export function columnRange(column, rowCount) {
     : null;
 }
 
-// Moves the focus one step and keeps it inside the grid. Without `extend`
-// the range collapses to the new cell.
-export function moveFocus(
-  range,
-  rowStep,
-  columnStep,
-  rowCount,
-  columnCount,
-  extend,
-) {
+// Moves the focus and keeps it inside the grid. `shown` lists the column
+// indexes on screen in order, so hidden columns are stepped over. Steps may
+// be infinite to jump to an edge. Without `extend` the range collapses.
+export function moveFocus(range, rowStep, columnStep, rowCount, shown, extend) {
   const [r, c] = range.focus;
+  const at = Math.max(0, shown.indexOf(c));
+  const clamp = (n, size) => Math.max(0, Math.min(size - 1, n));
   const next = [
-    Math.max(0, Math.min(rowCount - 1, r + rowStep)),
-    Math.max(0, Math.min(columnCount - 1, c + columnStep)),
+    clamp(r + rowStep, rowCount),
+    shown[clamp(at + columnStep, shown.length)] ?? c,
   ];
   return extend ? { anchor: range.anchor, focus: next } : startRange(next);
 }
 
-// Values in screen order: one array per row, left to right.
-export function rangeValues(range, rows) {
+// Values in screen order: one array per row, left to right, without the
+// columns in `hidden`.
+export function rangeValues(range, rows, hidden) {
   const b = bounds(range);
+  const keep = (_, i) => !hidden?.has(b.left + i);
   return rows
     .slice(b.top, b.bottom + 1)
-    .map((row) => row.slice(b.left, b.right + 1));
+    .map((row) => row.slice(b.left, b.right + 1).filter(keep));
 }
 
 function tsvCell(value) {
@@ -78,14 +79,20 @@ function tsvCell(value) {
 
 // A single cell copies as its raw value. A block copies as TSV that pastes
 // into a spreadsheet with the same shape, with an optional heading row.
-export function rangeTsv(range, columns, rows, { headers = false } = {}) {
-  const values = rangeValues(range, rows);
+export function rangeTsv(
+  range,
+  columns,
+  rows,
+  { headers = false, hidden } = {},
+) {
+  const values = rangeValues(range, rows, hidden);
   if (!headers && values.length === 1 && values[0].length === 1)
     return values[0][0] ?? "";
   const b = bounds(range);
-  const lines = headers
-    ? [columns.slice(b.left, b.right + 1), ...values]
-    : values;
+  const names = columns
+    .slice(b.left, b.right + 1)
+    .filter((_, i) => !hidden?.has(b.left + i));
+  const lines = headers ? [names, ...values] : values;
   return lines.map((row) => row.map(tsvCell).join("\t")).join("\n");
 }
 
@@ -98,11 +105,32 @@ export function inList(values, engine) {
 
 const numeric = /^-?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
 
-// Count, and sum and average when every non-null value is a number.
+// Count and distinct count for any values. When every non-null value is a
+// number, also sum, average, minimum, maximum and median.
 export function summarize(values) {
   const flat = values.flat().filter((v) => v !== null && v !== "");
-  if (!flat.length || !flat.every((v) => numeric.test(v.trim())))
-    return { count: flat.length };
-  const sum = flat.reduce((total, v) => total + Number(v), 0);
-  return { count: flat.length, sum, average: sum / flat.length };
+  const base = { count: flat.length, distinct: new Set(flat).size };
+  if (!flat.length || !flat.every((v) => numeric.test(v.trim()))) return base;
+  const numbers = flat.map(Number).sort((a, b) => a - b);
+  const sum = numbers.reduce((total, n) => total + n, 0);
+  const mid = numbers.length >> 1;
+  return {
+    ...base,
+    sum,
+    average: sum / numbers.length,
+    min: numbers[0],
+    max: numbers[numbers.length - 1],
+    median:
+      numbers.length % 2 ? numbers[mid] : (numbers[mid - 1] + numbers[mid]) / 2,
+  };
 }
+
+export const aggregates = [
+  ["sum", "Sum"],
+  ["average", "Avg"],
+  ["min", "Min"],
+  ["max", "Max"],
+  ["median", "Median"],
+  ["count", "Count"],
+  ["distinct", "Distinct"],
+];

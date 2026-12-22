@@ -9,6 +9,8 @@ import {
   Trash2,
   Table,
   Brackets,
+  FileSpreadsheet,
+  Hash,
 } from "lucide-react";
 import { ContextMenu } from "./ContextMenu";
 import { Icon } from "./shared";
@@ -24,7 +26,13 @@ import {
 } from "./cellRange.mjs";
 import "./cellTools.css";
 
-const glyphs = { tsv: Rows3, json: Braces, insert: Code2 };
+const glyphs = {
+  tsv: Rows3,
+  csv: FileSpreadsheet,
+  markdown: Hash,
+  json: Braces,
+  insert: Code2,
+};
 const plural = (n) => n.toLocaleString() + (n === 1 ? " row" : " rows");
 
 function useCopy(error) {
@@ -61,6 +69,7 @@ export function useCellTools({
   table,
   picked,
   range,
+  hidden,
   clearRange,
   select,
   selectAll,
@@ -70,7 +79,7 @@ export function useCellTools({
   const [menu, setMenu] = useState(null);
   const [viewing, view] = useState(null);
   const { notice, copy } = useCopy(error);
-  const cells = cellCount(range);
+  const cells = cellCount(range, hidden);
   // A block of cells copies as itself. Text highlighted inside one cell
   // and open editors keep the normal text copy.
   function copiesCells(e) {
@@ -100,7 +109,10 @@ export function useCellTools({
   function onCopy(e) {
     if (copiesCells(e)) {
       e.preventDefault();
-      e.clipboardData.setData("text/plain", rangeTsv(range, columns, rows));
+      e.clipboardData.setData(
+        "text/plain",
+        rangeTsv(range, columns, rows, { hidden }),
+      );
       return;
     }
     if (!copiesRows(e)) return;
@@ -133,7 +145,7 @@ export function useCellTools({
       // handle the shortcut here. onCopy still serves the Edit menu.
       if (key === "c" && copiesCells(e)) {
         e.preventDefault();
-        copy(rangeTsv(range, columns, rows), cellWord(cells));
+        copy(rangeTsv(range, columns, rows, { hidden }), cellWord(cells));
       } else if (key === "c" && copiesRows(e)) {
         e.preventDefault();
         copy(toTsv(columns, picked), plural(picked.length));
@@ -202,7 +214,10 @@ export function useCellTools({
               <button
                 onClick={() => {
                   setMenu(null);
-                  copy(rangeTsv(range, columns, rows), cellWord(cells));
+                  copy(
+                    rangeTsv(range, columns, rows, { hidden }),
+                    cellWord(cells),
+                  );
                 }}
               >
                 <Copy />
@@ -212,7 +227,7 @@ export function useCellTools({
                 onClick={() => {
                   setMenu(null);
                   copy(
-                    rangeTsv(range, columns, rows, { headers: true }),
+                    rangeTsv(range, columns, rows, { headers: true, hidden }),
                     cellWord(cells) + " with headings",
                   );
                 }}
@@ -225,7 +240,7 @@ export function useCellTools({
                   setMenu(null);
                   try {
                     copy(
-                      inList(rangeValues(range, rows).flat(), engine),
+                      inList(rangeValues(range, rows, hidden).flat(), engine),
                       "IN list",
                     );
                   } catch (err) {
