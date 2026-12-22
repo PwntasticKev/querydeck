@@ -198,6 +198,11 @@ export default function History({ history, close, ...actions }) {
                     aria-description={x.status}
                     aria-pressed={item.id === x.id}
                     onClick={() => choose(x.id)}
+                    title="Double-click to open as a draft"
+                    onDoubleClick={() => {
+                      const p = actions.profiles.find((p) => p.id === x.db);
+                      if (compatible(x, p)) actions.draft(x);
+                    }}
                   >
                     <span className="history-line">
                       <Glyph size={14} className={x.status} />
