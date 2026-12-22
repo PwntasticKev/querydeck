@@ -36,6 +36,8 @@ import {
   CircleAlert,
   Copy,
   TextCursorInput,
+  Pencil,
+  SquareCode,
   ArrowLeftToLine,
   EyeOff,
 } from "lucide-react";
@@ -74,6 +76,8 @@ import { Tally } from "./Tally";
 import { useStableHandlers } from "./stable";
 import { EditorView } from "@codemirror/view";
 import { errorSpot } from "./errorSpot.mjs";
+import { ContextMenu, menuPosition } from "./ContextMenu";
+import { sqlName } from "./copyFormats.mjs";
 import { pageSize } from "./tableTools.mjs";
 import { PageNumber } from "./PageNumber";
 import { useCellTools, CopyRows } from "./CellTools";
@@ -329,6 +333,50 @@ function QueryError({ message, title, sql, copy }) {
       </header>
       <pre>{message}</pre>
     </div>
+  );
+}
+
+// Copy a column's name, type or definition from the Structure view, or
+// rename it when the table can be altered.
+function FieldMenu({ row: [name, type], x, y, engine, copy, rename, close }) {
+  const act = (fn) => () => {
+    close();
+    fn();
+  };
+  return (
+    <ContextMenu
+      target={{ x, y }}
+      name={name}
+      className="cell-menu"
+      close={close}
+    >
+      <small title={name}>{name}</small>
+      <button onClick={act(() => copy(name, "column name"))}>
+        <Copy />
+        Copy column name
+      </button>
+      <button disabled={!type} onClick={act(() => copy(type, "type"))}>
+        <CaseSensitive />
+        Copy type
+      </button>
+      <button
+        onClick={act(() =>
+          copy(sqlName(name, engine) + (type ? " " + type : ""), "definition"),
+        )}
+      >
+        <SquareCode />
+        Copy as definition
+      </button>
+      {rename && (
+        <>
+          <hr />
+          <button onClick={act(rename)}>
+            <Pencil />
+            Rename column…
+          </button>
+        </>
+      )}
+    </ContextMenu>
   );
 }
 
@@ -782,6 +830,8 @@ function Results({
         ?.select();
   }
   const [header, setHeader] = useState(null);
+  // Right-click menu on a Structure row: [name, type, primary key].
+  const [field, setField] = useState(null);
   const rangeBox = range && bounds(range);
   async function exportFile() {
     const csv = [columns, ...visible]
@@ -1200,7 +1250,15 @@ function Results({
               {/* Keep the old page inert during a load without rebuilding each cell. */}
               <tbody
                 inert={!!busy}
-                onContextMenu={schema ? undefined : cells.onContextMenu}
+                onContextMenu={
+                  schema
+                    ? (e) => {
+                        const tr = e.target.closest("tbody tr");
+                        const row = displayed[tr?.sectionRowIndex];
+                        if (row) setField({ row, ...menuPosition(e) });
+                      }
+                    : cells.onContextMenu
+                }
                 onMouseDown={schema ? undefined : drag.onMouseDown}
                 onClickCapture={schema ? undefined : drag.onClickCapture}
                 onDoubleClick={schema ? undefined : cells.onDoubleClick}
@@ -1427,6 +1485,15 @@ function Results({
         <span className="engine wide">{engine}</span>
       </footer>
       {cells.element}
+      {field && (
+        <FieldMenu
+          {...field}
+          engine={engine}
+          copy={cells.copy}
+          rename={alter ? () => setColumn({ from: field.row[0] }) : null}
+          close={() => setField(null)}
+        />
+      )}
       {header && (
         <HeaderMenu
           {...header}
