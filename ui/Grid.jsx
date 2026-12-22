@@ -857,6 +857,13 @@ function Results({
         ?.select();
   }
   const [header, setHeader] = useState(null);
+  // One selected row reads as its row number, so it is easy to find again.
+  function pickedLabel() {
+    const i = picked.length === 1 ? displayed.indexOf(picked[0]) : -1;
+    return i < 0
+      ? picked.length.toLocaleString() + " selected"
+      : "row " + (start + i + 1 + offset).toLocaleString() + " selected";
+  }
   // Right-click menu on a Structure row: [name, type, primary key].
   const [field, setField] = useState(null);
   const rangeBox = range && bounds(range);
@@ -1426,9 +1433,7 @@ function Results({
                 " " +
                 (schema ? "columns" : visible.length === 1 ? "row" : "rows")}
           {!table && truncated ? " · limit reached" : ""}
-          {picked.length
-            ? " · " + picked.length.toLocaleString() + " selected"
-            : ""}
+          {picked.length ? " · " + pickedLabel() : ""}
           {cellsPicked > 1 ? " · " + blockSize(range, cellsPicked) : ""}
         </span>
         {tally && <Tally tally={tally} copy={cells.copy} />}
