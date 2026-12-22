@@ -408,6 +408,8 @@ export function Editor({
               engine={profile.engine}
               cursor={cursor}
               jump={jump}
+              run={run}
+              busy={tab.busy}
               close={() => {
                 follow(null);
                 view.current.focus();
