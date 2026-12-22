@@ -50,7 +50,7 @@ import { RowChange } from "./RowChange";
 import { TableView, viewLabel } from "./TableView";
 import { ExportTable } from "./ExportTable";
 import { Column, EditTable } from "./Column";
-import { Inline, EditTools, useCellEditor } from "./Inline";
+import { Inline, EditTools, Discarded, useCellEditor } from "./Inline";
 import {
   filterRows,
   sortRows,
@@ -1485,6 +1485,7 @@ function Results({
         <span className="engine wide">{engine}</span>
       </footer>
       {cells.element}
+      <Discarded editor={editor} rows={displayed} />
       {field && (
         <FieldMenu
           {...field}
