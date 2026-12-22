@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { ContextMenu } from "./ContextMenu";
 import { Icon } from "./shared";
+import { mod } from "./Preferences";
 import {
   formats,
   render,
@@ -173,6 +174,21 @@ export function useCellTools({
         copy(toTsv(columns, picked), plural(picked.length));
       }
     }
+    // Ctrl/⌘+Shift+C copies a block with its headings. Row copies always
+    // carry them.
+    if (
+      (e.metaKey || e.ctrlKey) &&
+      e.shiftKey &&
+      !e.altKey &&
+      e.key.toLowerCase() === "c" &&
+      copiesCells(e)
+    ) {
+      e.preventDefault();
+      copy(
+        rangeTsv(range, columns, rows, { headers: true, hidden }),
+        cellWord(cells) + " with headings",
+      );
+    }
     if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10"))
       onContextMenu(e);
   }
@@ -276,6 +292,7 @@ export function useCellTools({
               >
                 <Table />
                 Copy with headings
+                <kbd>{mod} Shift C</kbd>
               </button>
               <button
                 onClick={() => {
