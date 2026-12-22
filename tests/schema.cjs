@@ -95,3 +95,13 @@ test("search matches separate words across identifier separators in any order", 
     ]);
   assert.equal(filterRelations(catalog, "   ").count, catalog.length);
 });
+
+test("matchParts marks every filter word, merging overlaps", async () => {
+  const { matchParts } = await load();
+  const show = (parts) =>
+    parts.map((p) => (p.hit ? "[" + p.text + "]" : p.text)).join("");
+  assert.equal(show(matchParts("Order_Items", "item ord")), "[Ord]er_[Item]s");
+  assert.equal(show(matchParts("aaaa", "aa")), "[aaaa]");
+  assert.equal(show(matchParts("users", "")), "users");
+  assert.equal(show(matchParts("users", "zz")), "users");
+});

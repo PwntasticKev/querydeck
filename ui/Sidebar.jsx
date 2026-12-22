@@ -42,7 +42,7 @@ import { RelationMenu } from "./RelationMenu";
 import { address, locationFor } from "./navigation.mjs";
 import { call, save, saved } from "./ipc";
 import { SideDivider } from "./SideDivider";
-import { filterRelations, relationKinds } from "./schema.mjs";
+import { filterRelations, relationKinds, matchParts } from "./schema.mjs";
 import { canEdit } from "./profiles.mjs";
 import { sqlName } from "./copyFormats.mjs";
 import { SQL_NAME } from "./EditorMenu";
@@ -57,8 +57,9 @@ const viewIcon = <Eye size={15} />;
 const arrow = <ChevronRight size={13} />;
 const expandedArrow = <ChevronRight className="down" size={13} />;
 
-// Memoized so typing in the editor or the filter only re-renders the rows
-// whose props actually changed. Callbacks from App are stable.
+// Memoized so typing in the editor only re-renders the rows whose props
+// actually changed. The filter re-renders the shown rows to mark matches.
+// Callbacks from App are stable.
 const Relation = memo(function Relation({
   name,
   kind,
@@ -70,6 +71,7 @@ const Relation = memo(function Relation({
   open,
   error,
   engine,
+  filter,
 }) {
   const [expanded, set] = useState(null);
   // Drag a table or column into the SQL editor to type its name there.
@@ -114,7 +116,13 @@ const Relation = memo(function Relation({
           onDragStart={dragName(name)}
         >
           {kind === "table" ? tableIcon : viewIcon}
-          <span>{name}</span>
+          <span>
+            {filter
+              ? matchParts(name, filter).map((part, i) =>
+                  part.hit ? <mark key={i}>{part.text}</mark> : part.text,
+                )
+              : name}
+          </span>
           {pinned && <Pin size={13} aria-label="Pinned" />}
         </button>
       </div>
@@ -337,6 +345,7 @@ const Tree = memo(function Tree({
                     kind={kind}
                     pinned={pins.has(name)}
                     active={activeTable === name}
+                    filter={filter}
                     context={context}
                     open={open}
                     error={error}
