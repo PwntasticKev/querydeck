@@ -548,7 +548,7 @@ async function main() {
     await clause("Update customers").click();
     await page.keyboard.press(mod + "+Shift+Enter");
     // Run current skips the review dialog and executes the statement directly.
-    await page.getByText(/1 rows affected/).waitFor();
+    await page.getByText(/1 row affected/).first().waitFor();
     assert.equal(await page.locator("dialog[open]").count(), 0);
     await snap("current-run");
     await btn("Filter outline").click();

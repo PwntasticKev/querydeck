@@ -1,3 +1,4 @@
+import { SquareTerminal } from "lucide-react";
 import { closePlan } from "./closePlan.mjs";
 import { moveTab } from "./tabOrder.mjs";
 import { OpenTabs } from "./TabTools";
@@ -28,7 +29,7 @@ import { Sidebar } from "./Sidebar";
 import { Files } from "./Files";
 import { reviewReason } from "./manual.mjs";
 import { Grid } from "./Grid";
-import { Icon, Modal } from "./shared";
+import { Icon, Modal, EmptyState } from "./shared";
 import Connect from "./Connect";
 import { call, save, saved, cancelRequest } from "./ipc";
 import { nextAnchor } from "./tableTools.mjs";
@@ -45,7 +46,7 @@ import { SchemaPicker } from "./SchemaPicker";
 import { TextMenu } from "./TextMenu";
 import "./style.css";
 import "./studio.css";
-import { Preferences, usePreferences } from "./Preferences";
+import { Preferences, usePreferences, shortcut } from "./Preferences";
 import Settings from "./Settings";
 import "./settings.css";
 
@@ -795,18 +796,39 @@ function App({ demo, first }) {
           </React.Fragment>
         ) : (
           <div className="empty">
-            <button
-              className="primary"
-              onClick={() =>
-                profile.tables ? open(profile.id) : choose(profile)
+            <EmptyState
+              glyph={SquareTerminal}
+              title={
+                profile.id
+                  ? "No tabs open on " + profile.name
+                  : "Connect to a database"
+              }
+              action={
+                <>
+                  <button
+                    className="primary"
+                    onClick={() =>
+                      profile.tables ? open(profile.id) : choose(profile)
+                    }
+                  >
+                    {profile.id ? "New query" : "New connection"}
+                    {profile.id && prefs.keys.openTab && (
+                      <kbd>{shortcut(prefs.keys.openTab)}</kbd>
+                    )}
+                  </button>
+                  {profile.id && <button onClick={add}>New connection</button>}
+                  {!profiles.some((p) => p.id === "sample") && (
+                    <button onClick={restoreSample}>
+                      Open sample database
+                    </button>
+                  )}
+                </>
               }
             >
-              {profile.id ? "New query" : "New connection"}
-            </button>
-            {profile.id && <button onClick={add}>New connection</button>}
-            {!profiles.some((p) => p.id === "sample") && (
-              <button onClick={restoreSample}>Open sample database</button>
-            )}
+              {profile.id
+                ? "Open a table from the sidebar, or start a new query."
+                : "SQLite, PostgreSQL and MySQL. Nothing leaves this computer."}
+            </EmptyState>
           </div>
         )}
       </main>

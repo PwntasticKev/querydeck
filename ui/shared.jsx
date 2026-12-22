@@ -81,3 +81,19 @@ export function titleBarPress(event) {
   const op = event.detail === 2 ? "zoomWindow" : "dragWindow";
   window.ipc.postMessage(JSON.stringify({ op }));
 }
+// A centred message for a pane with nothing in it: what happened, and the
+// one thing to do next.
+export function EmptyState({ glyph: Glyph, title, children, action, tone }) {
+  return (
+    <div className={"empty-state" + (tone ? " " + tone : "")} role="status">
+      {Glyph && (
+        <span className="empty-glyph" aria-hidden="true">
+          <Glyph size={20} />
+        </span>
+      )}
+      <strong>{title}</strong>
+      {children && <p>{children}</p>}
+      {action && <div className="empty-actions">{action}</div>}
+    </div>
+  );
+}

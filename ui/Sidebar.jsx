@@ -211,6 +211,7 @@ const Tree = memo(function Tree({
   open,
   error,
   filter,
+  clearFilter,
   switchSchema,
 }) {
   const [hidden, hide] = useState({});
@@ -287,7 +288,24 @@ const Tree = memo(function Tree({
             </React.Fragment>
           );
         })}
-      {empty && <p>{filter ? "No matches" : "No tables or views"}</p>}
+      {empty &&
+        (filter ? (
+          <div className="project-empty">
+            <p>No tables or views match “{filter}”.</p>
+            <button onClick={() => clearFilter("")}>
+              <X size={14} />
+              Clear search
+            </button>
+          </div>
+        ) : (
+          <div className="project-empty">
+            <p>No tables or views in this {schemaWord(p.engine)} yet.</p>
+            <button onClick={() => open(p.id)}>
+              <SquareTerminal size={14} />
+              New query
+            </button>
+          </div>
+        ))}
     </div>
   );
 });
@@ -456,11 +474,24 @@ export const Sidebar = memo(function Sidebar({
             ))}
             {!matches.length &&
               (needle || !selected ? (
-                <p>
-                  {profiles.length
-                    ? "No matching connections"
-                    : "No connections yet"}
-                </p>
+                <div className="project-empty">
+                  <p>
+                    {profiles.length
+                      ? "No connections match “" + search.trim() + "”."
+                      : "No connections yet."}
+                  </p>
+                  {profiles.length ? (
+                    <button onClick={() => searchFor(null)}>
+                      <X size={14} />
+                      Clear search
+                    </button>
+                  ) : (
+                    <button onClick={add}>
+                      <Plus size={15} />
+                      New connection
+                    </button>
+                  )}
+                </div>
               ) : (
                 <div className="project-empty">
                   <p>
@@ -520,6 +551,7 @@ export const Sidebar = memo(function Sidebar({
               switchSchema={rest.switchSchema}
               activeTable={activeTable}
               filter={deferred}
+              clearFilter={set}
             />
           </nav>
           {menu && (

@@ -22,9 +22,16 @@ import {
   PenLine,
   Plus,
   ListChecks,
+  Play,
+  LoaderCircle,
+  Inbox,
+  SearchX,
+  FilterX,
+  ArrowLeftToLine,
 } from "lucide-react";
+import { Preferences, shortcut } from "./Preferences";
 import { call } from "./ipc";
-import { Icon } from "./shared";
+import { Icon, EmptyState } from "./shared";
 import { QueryColumns } from "./QueryColumns";
 import { RowChange } from "./RowChange";
 import { TableView, viewLabel } from "./TableView";
@@ -248,6 +255,7 @@ function Results({
   dismissExport,
 }) {
   const editor = useCellEditor({ tab, load, patchResult });
+  const { keys: shortcuts } = React.useContext(Preferences);
   const [chooseExport, choose] = useState(false);
   const [action, setAction] = useState(null);
   const [view, setView] = useState(false);
@@ -687,9 +695,44 @@ function Results({
             {tab.error}
           </div>
         ) : !grid ? (
-          <p>{busy ? "Loading…" : "Run a query to see results here."}</p>
+          busy ? (
+            <EmptyState
+              glyph={LoaderCircle}
+              tone="busy"
+              title={table ? "Loading " + table + "…" : "Running…"}
+            />
+          ) : (
+            <EmptyState glyph={Play} title="No results yet">
+              {shortcuts.run || shortcuts.current ? (
+                <>
+                  {shortcuts.run && (
+                    <>
+                      <kbd>{shortcut(shortcuts.run)}</kbd> runs the editor
+                    </>
+                  )}
+                  {shortcuts.run && shortcuts.current && " · "}
+                  {shortcuts.current && (
+                    <>
+                      <kbd>{shortcut(shortcuts.current)}</kbd> runs the
+                      statement at the caret
+                    </>
+                  )}
+                </>
+              ) : (
+                "Run a query to see results here."
+              )}
+            </EmptyState>
+          )
         ) : !columns.length ? (
-          <p>Statement completed · {affected} rows affected</p>
+          <EmptyState
+            glyph={CheckCircle2}
+            tone="ok"
+            title="Statement completed"
+          >
+            {affected.toLocaleString()} {affected === 1 ? "row" : "rows"}{" "}
+            affected
+            {ms != null && " · " + ms.toFixed(2) + " ms"}
+          </EmptyState>
         ) : (
           <>
             <table
@@ -844,9 +887,82 @@ function Results({
                 )}
               </tbody>
             </table>
-            {!visible.length && (
-              <p>{filter ? "No matching rows" : "No rows returned"}</p>
-            )}
+            {!visible.length &&
+              (filter ? (
+                <EmptyState
+                  glyph={SearchX}
+                  title="No matching rows"
+                  action={
+                    <button
+                      onClick={() => {
+                        turn(0);
+                        find(null);
+                      }}
+                    >
+                      <X size={14} />
+                      Clear filter
+                    </button>
+                  }
+                >
+                  Nothing {table ? "on this page " : ""}contains “{filter}”.
+                </EmptyState>
+              ) : schema ? null : table && offset > 0 ? (
+                <EmptyState
+                  glyph={Inbox}
+                  title="No rows on this page"
+                  action={
+                    <button disabled={busy} onClick={() => load(0)}>
+                      <ArrowLeftToLine size={14} />
+                      First page
+                    </button>
+                  }
+                />
+              ) : table && tab.browse ? (
+                <EmptyState
+                  glyph={FilterX}
+                  title="No rows match this view"
+                  action={
+                    <button
+                      disabled={busy}
+                      onClick={async () => {
+                        const message = await applyView(null);
+                        if (message) error(message);
+                      }}
+                    >
+                      <X size={14} />
+                      Clear table view
+                    </button>
+                  }
+                >
+                  {viewLabel(tab.browse)}
+                </EmptyState>
+              ) : table ? (
+                <EmptyState
+                  glyph={Inbox}
+                  title={table + " is empty"}
+                  action={
+                    tab.kind === "table" &&
+                    !!keys.length && (
+                      <button
+                        className="primary"
+                        disabled={busy}
+                        onClick={() => setAction({})}
+                      >
+                        <Plus size={14} />
+                        Insert row
+                      </button>
+                    )
+                  }
+                >
+                  {tab.kind === "table" && keys.length
+                    ? "Add the first row. You review the SQL before it runs."
+                    : "There are no rows to show."}
+                </EmptyState>
+              ) : (
+                <EmptyState glyph={Inbox} title="No rows returned">
+                  The query ran in {ms.toFixed(2)} ms and matched nothing.
+                </EmptyState>
+              ))}
             {schema && table && (
               <StructureDetails
                 db={tab.db}
@@ -860,8 +976,13 @@ function Results({
       </div>
       <footer>
         <span>
-          {visible.length}{" "}
-          {schema ? "columns" : visible.length === 1 ? "row" : "rows"}
+          {grid && !columns.length && !schema
+            ? affected.toLocaleString() +
+              (affected === 1 ? " row" : " rows") +
+              " affected"
+            : visible.length +
+              " " +
+              (schema ? "columns" : visible.length === 1 ? "row" : "rows")}
           {!table && truncated ? " · limit reached" : ""}
           {picked.length
             ? " · " + picked.length.toLocaleString() + " selected"
