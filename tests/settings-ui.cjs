@@ -49,7 +49,7 @@ async function main() {
     const bounds = await page.locator("dialog").boundingBox();
     assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 790);
     await press("Escape");
-    await page.locator('aside [title="orders"]').click({ button: "right" });
+    await page.locator('aside [title^="orders · "]').click({ button: "right" });
     const menu = await page.locator(".relation-menu").boundingBox();
     assert.ok(menu.y >= 0 && menu.y + menu.height <= 790, JSON.stringify(menu));
     await press("Escape");

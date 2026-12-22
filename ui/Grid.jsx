@@ -162,6 +162,7 @@ function renderCell(
 // Rows stay one line high. A multi-line value shows its first line and how
 // many more there are; the tooltip and the value viewer have all of it.
 function oneLine(value) {
+  if (typeof value !== "string") return value;
   const at = value.search(/\r?\n/);
   if (at < 0) return value;
   const more = value.slice(at).split(/\r?\n/).length - 1;

@@ -305,7 +305,7 @@ async function removal(browser, suffix, options) {
 
 async function structure(page) {
   const { btn, snap } = helpers(page);
-  await page.locator('aside [title="order_items"]').click({ button: "right" });
+  await page.locator('aside [title^="order_items · "]').click({ button: "right" });
   await btn("Open structure").click();
   const indexes = page.getByRole("region", { name: "Indexes" });
   await indexes
@@ -371,7 +371,7 @@ async function gallery(page, suffix) {
     .first()
     .click();
   if (narrow) await btn("Show sidebar").click();
-  await page.locator('aside [title="order_items"]').click({ button: "right" });
+  await page.locator('aside [title^="order_items · "]').click({ button: "right" });
   await btn("Open structure").click();
   await page.getByRole("region", { name: "DDL" }).locator("pre").waitFor();
   await page.getByRole("region", { name: "Indexes" }).scrollIntoViewIfNeeded();

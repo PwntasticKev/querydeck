@@ -93,7 +93,7 @@ exports.drawer = async ({ page, btn }) => {
     await btn("Show sidebar").evaluate((e) => document.activeElement === e),
   );
   await btn("Show sidebar").click();
-  await page.locator('aside [title="customers"]').click();
+  await page.locator('aside [title^="customers · "]').click();
   await btn("Show sidebar").waitFor();
   assert.ok(
     await btn("Show sidebar").evaluate((e) => document.activeElement === e),
@@ -102,7 +102,7 @@ exports.drawer = async ({ page, btn }) => {
 };
 exports.table = async ({ page, btn, snap, pageRequests }) => {
   const same = pageRequests.length;
-  await page.locator('aside [title="orders"]').click();
+  await page.locator('aside [title^="orders · "]').click();
   assert.equal(pageRequests.length, same);
   await btn("Filter rows").click();
   await page.getByLabel("Filter rows").fill("delivered");
