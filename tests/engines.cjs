@@ -155,3 +155,29 @@ test("local profile storage only keeps reconnect settings and tolerates damaged 
     [file, remote],
   );
 });
+
+test("profiles store their project and environment and drop bad values", async () => {
+  const { storedProfiles, connection, engines } = await load();
+  const file = {
+    id: "db-p",
+    name: "Scratch",
+    engine: "SQLite",
+    path: ":memory:",
+  };
+  const [kept] = storedProfiles([
+    { ...file, project: " Fleetworks ", environment: "production" },
+  ]);
+  assert.equal(kept.project, "Fleetworks");
+  assert.equal(kept.environment, "production");
+  const [plain] = storedProfiles([{ ...file, project: "", environment: "qa" }]);
+  assert.deepEqual(plain, file);
+  const input = new URLSearchParams({
+    name: "",
+    path: ":memory:",
+    project: "Storefront",
+    environment: "local",
+  });
+  const { profile } = connection(input, engines[0], null, false, false);
+  assert.equal(profile.project, "Storefront");
+  assert.equal(profile.environment, "local");
+});

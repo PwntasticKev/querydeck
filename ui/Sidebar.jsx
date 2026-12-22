@@ -34,6 +34,7 @@ import {
   Pencil,
   Copy,
   ChevronsUpDown,
+  FolderInput,
 } from "lucide-react";
 import { Icon, titleBarPress } from "./shared";
 import { Mark, EngineLogo } from "./Brand";
@@ -44,6 +45,9 @@ import { SideDivider } from "./SideDivider";
 import { filterRelations, relationKinds } from "./schema.mjs";
 import { canEdit } from "./profiles.mjs";
 import { canSwitch, schemaWord } from "./schemaSwitch.mjs";
+import { environmentLabel, inProject } from "./projects.mjs";
+import { ProjectRail } from "./ProjectRail";
+import "./projectRail.css";
 import "./profiles.css";
 // Reuse the static glyphs when the same relations survive a catalog refresh.
 const tableIcon = <Table2 size={15} />;
@@ -117,9 +121,11 @@ function Source({
   remove,
   edit,
   duplicate,
+  organize,
   open,
 }) {
   const [menu, setMenu] = useState(null);
+  const env = environmentLabel(p.environment);
   const found = p.tables;
   const quick = [
     found && ["Refresh schema", RefreshCw, () => refresh(p.id)],
@@ -129,6 +135,12 @@ function Source({
       (found || p.retired) && ["Disconnect", Unplug, () => disconnect(p)],
   ].filter(Boolean);
   const removal = ["Remove connection", Trash2, () => remove(p)];
+  // Organizing lives only in the menu; the hover row stays short.
+  const organizing = p.id !== "sample" && [
+    "Project and environment",
+    FolderInput,
+    () => organize(p),
+  ];
   // Live rows keep removal in the menu so the hover icons stay compact.
   const icons = found || p.retired ? quick : [...quick, removal];
   const act = (fn) => () => {
@@ -142,14 +154,20 @@ function Source({
         aria-haspopup="dialog"
         aria-current={current ? "true" : undefined}
         aria-label={p.name}
-        title={[p.name, address(p), p.scope].filter(Boolean).join(" · ")}
+        title={[p.name, env, p.project, address(p), p.scope]
+          .filter(Boolean)
+          .join(" · ")}
         aria-description={found ? "Resume workspace" : "Reconnect"}
         onClick={() => choose(p)}
       >
         <EngineLogo name={p.provider ?? p.engine} size={19} />
         <span className={current ? "connection-text" : "profile-name"}>
           <span>{p.name}</span>
-          <small>{found ? locationFor(p) : "Disconnected"}</small>
+          <small>
+            {env && <em className={"env env-" + p.environment}>{env}</em>}
+            {env && " · "}
+            {found ? locationFor(p) : "Disconnected"}
+          </small>
         </span>
         <i className={found ? "dot" : "dot off"} />
       </button>
@@ -165,16 +183,18 @@ function Source({
             <Plus />
             {found ? "New query" : "Reconnect"}
           </button>
-          {[...quick, removal].map(([label, Glyph, fn]) => (
-            <button
-              key={label}
-              className={label === removal[0] ? "danger" : undefined}
-              onClick={act(fn)}
-            >
-              <Glyph />
-              {label}
-            </button>
-          ))}
+          {[...quick, organizing, removal]
+            .filter(Boolean)
+            .map(([label, Glyph, fn]) => (
+              <button
+                key={label}
+                className={label === removal[0] ? "danger" : undefined}
+                onClick={act(fn)}
+              >
+                <Glyph />
+                {label}
+              </button>
+            ))}
         </ContextMenu>
       )}
     </div>
@@ -279,7 +299,12 @@ export const Sidebar = memo(function Sidebar({
   updates,
   available,
   choose,
-
+  projects,
+  project: selected,
+  selectProject,
+  newProject,
+  renameProject,
+  removeProject,
   profile,
   activeDb,
   activeTable,
@@ -326,11 +351,22 @@ export const Sidebar = memo(function Sidebar({
   const deferred = useDeferredValue(filter);
   const nav = useRef(null);
   const sources = useRef(null);
+  // Search looks through every project; otherwise show the picked one.
+  const needle = search?.trim().toLowerCase() ?? "";
   const matches = profiles.filter((p) =>
-    [p.name, address(p), locationFor(p), p.provider, p.engine].some((v) =>
-      v?.toLowerCase().includes(search?.trim().toLowerCase() ?? ""),
-    ),
+    needle
+      ? [
+          p.name,
+          address(p),
+          locationFor(p),
+          p.provider,
+          p.engine,
+          p.project,
+          environmentLabel(p.environment),
+        ].some((v) => v?.toLowerCase().includes(needle))
+      : inProject(p, selected),
   );
+  const hidden = !!profile.id && !matches.some((p) => p.id === activeDb);
   useLayoutEffect(() => {
     sources.current
       .querySelector(".working")
@@ -350,125 +386,156 @@ export const Sidebar = memo(function Sidebar({
         <div className="spacer" />
         <Icon glyph={PanelLeft} label="Hide sidebar" onClick={collapse} />
       </header>
-      <div className="sidebarTitle">
-        <Database size={16} />
-        Connections
-        <div className="spacer" />
-        {(profiles.length > 1 || search !== null) && (
-          <Icon
-            glyph={search === null ? Search : X}
-            label={
-              search === null ? "Search connections" : "Close connection search"
-            }
-            onClick={() => searchFor(search === null ? "" : null)}
-          />
-        )}
-        <Icon glyph={Plus} label="New connection" onClick={add} />
-      </div>
-      {search !== null && (
-        <label className="search">
-          <Search size={15} />
-          <input
-            autoFocus
-            aria-label="Find connections"
-            placeholder="Name, database or host…"
-            value={search}
-            onChange={(e) => searchFor(e.target.value)}
+      <div className="sidebar-body">
+        <ProjectRail
+          projects={projects}
+          profiles={profiles}
+          selected={selected}
+          select={selectProject}
+          create={newProject}
+          rename={renameProject}
+          remove={removeProject}
+        />
+        <div className="sidebar-main">
+          <div className="sidebarTitle">
+            <Database size={16} />
+            <span className="sidebar-heading">{selected || "Connections"}</span>
+            <div className="spacer" />
+            {(profiles.length > 1 || search !== null) && (
+              <Icon
+                glyph={search === null ? Search : X}
+                label={
+                  search === null
+                    ? "Search connections"
+                    : "Close connection search"
+                }
+                onClick={() => searchFor(search === null ? "" : null)}
+              />
+            )}
+            <Icon glyph={Plus} label="New connection" onClick={add} />
+          </div>
+          {search !== null && (
+            <label className="search">
+              <Search size={15} />
+              <input
+                autoFocus
+                aria-label="Find connections"
+                placeholder="Name, database or host…"
+                value={search}
+                onChange={(e) => searchFor(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing) return;
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    searchFor(null);
+                  }
+                  if (e.key === "Enter" && matches.length === 1) {
+                    e.preventDefault();
+                    searchFor(null);
+                    choose(matches[0]);
+                  }
+                }}
+              />
+            </label>
+          )}
+          <div className="sources" ref={sources}>
+            {matches.map((p) => (
+              <Source
+                key={p.id}
+                {...rest}
+                profile={p}
+                current={activeDb === p.id}
+                choose={(p) => {
+                  searchFor(null);
+                  choose(p);
+                }}
+              />
+            ))}
+            {!matches.length &&
+              (needle || !selected ? (
+                <p>
+                  {profiles.length
+                    ? "No matching connections"
+                    : "No connections yet"}
+                </p>
+              ) : (
+                <div className="project-empty">
+                  <p>
+                    No connections in {selected} yet. Right-click a connection
+                    in All connections to move it here.
+                  </p>
+                  <button onClick={add}>
+                    <Plus size={15} />
+                    New connection
+                  </button>
+                </div>
+              ))}
+          </div>
+          {(search !== null || hidden) && (
+            <div className="search-scope">Browsing {profile.name}</div>
+          )}
+          <label className="search">
+            <Search size={15} />
+            <input
+              aria-label="Find tables"
+              placeholder="Find tables…"
+              title={"Find tables" + hint("findTable")}
+              onKeyDown={searchKey}
+              value={filter}
+              onChange={(e) => set(e.target.value)}
+            />
+            {filter && <Icon glyph={X} label="Clear" onClick={() => set("")} />}
+          </label>
+          <nav
+            ref={nav}
             onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing) return;
-              if (e.key === "Escape") {
-                e.preventDefault();
-                searchFor(null);
-              }
-              if (e.key === "Enter" && matches.length === 1) {
-                e.preventDefault();
-                searchFor(null);
-                choose(matches[0]);
-              }
+              if (
+                !["ArrowDown", "ArrowUp"].includes(e.key) ||
+                !e.target.matches(".relation button[title]")
+              )
+                return;
+              e.preventDefault();
+              const buttons = Array.from(
+                nav.current.querySelectorAll(".relation button[title]"),
+              );
+              const i =
+                buttons.indexOf(e.target) + (e.key === "ArrowDown" ? 1 : -1);
+              if (i < 0)
+                nav.current.previousElementSibling
+                  .querySelector("input")
+                  .focus();
+              else buttons[i]?.focus();
             }}
-          />
-        </label>
-      )}
-      <div className="sources" ref={sources}>
-        {matches.map((p) => (
-          <Source
-            key={p.id}
-            {...rest}
-            profile={p}
-            current={activeDb === p.id}
-            choose={(p) => {
-              searchFor(null);
-              choose(p);
-            }}
-          />
-        ))}
-        {!matches.length && (
-          <p>
-            {profiles.length ? "No matching connections" : "No connections yet"}
-          </p>
-        )}
+          >
+            <Tree
+              key={profile.id}
+              pins={pins}
+              profile={profile}
+              context={context}
+              open={rest.open}
+              error={rest.error}
+              switchSchema={rest.switchSchema}
+              activeTable={activeTable}
+              filter={deferred}
+            />
+          </nav>
+          {menu && (
+            <RelationMenu
+              target={menu}
+              engine={profile.engine}
+              pinned={pins.has(menu.name)}
+              pin={togglePin}
+              close={() => context(null)}
+              open={rest.open}
+            />
+          )}
+          {available && (
+            <button className="available" onClick={updates}>
+              Update to {available}
+            </button>
+          )}
+        </div>
       </div>
-      {search !== null && (
-        <div className="search-scope">Browsing {profile.name}</div>
-      )}
-      <label className="search">
-        <Search size={15} />
-        <input
-          aria-label="Find tables"
-          placeholder="Find tables…"
-          title={"Find tables" + hint("findTable")}
-          onKeyDown={searchKey}
-          value={filter}
-          onChange={(e) => set(e.target.value)}
-        />
-        {filter && <Icon glyph={X} label="Clear" onClick={() => set("")} />}
-      </label>
-      <nav
-        ref={nav}
-        onKeyDown={(e) => {
-          if (
-            !["ArrowDown", "ArrowUp"].includes(e.key) ||
-            !e.target.matches(".relation button[title]")
-          )
-            return;
-          e.preventDefault();
-          const buttons = Array.from(
-            nav.current.querySelectorAll(".relation button[title]"),
-          );
-          const i =
-            buttons.indexOf(e.target) + (e.key === "ArrowDown" ? 1 : -1);
-          if (i < 0)
-            nav.current.previousElementSibling.querySelector("input").focus();
-          else buttons[i]?.focus();
-        }}
-      >
-        <Tree
-          key={profile.id}
-          pins={pins}
-          profile={profile}
-          context={context}
-          open={rest.open}
-          error={rest.error}
-          switchSchema={rest.switchSchema}
-          activeTable={activeTable}
-          filter={deferred}
-        />
-      </nav>
-      {menu && (
-        <RelationMenu
-          target={menu}
-          engine={profile.engine}
-          pinned={pins.has(menu.name)}
-          pin={togglePin}
-          close={() => context(null)}
-          open={rest.open}
-        />
-      )}
-      {available && (
-        <button className="available" onClick={updates}>
-          Update to {available}
-        </button>
-      )}
       <footer>
         <button
           className="profile-button"

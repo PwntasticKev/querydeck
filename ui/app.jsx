@@ -34,6 +34,8 @@ import { call, save, saved, cancelRequest } from "./ipc";
 import { nextAnchor } from "./tableTools.mjs";
 import { candidate } from "./origin.mjs";
 import { duplicateProfile, editProfile } from "./profiles.mjs";
+import { useProjects } from "./useProjects";
+import { ProjectModals } from "./ProjectDialogs";
 import { WorkspaceTabs } from "./WorkspaceTabs";
 import { useWorkspaceKeys, useSidebar } from "./workspace";
 import { useStableHandlers } from "./stable";
@@ -135,6 +137,7 @@ function App({ demo, first }) {
   const select = (id) => navigate((previous) => visit(previous, id));
   const { prefs, change: configure, theme, style } = usePreferences();
   const { side, toggle, dismiss, overlay } = useSidebar();
+  const projectState = useProjects(profiles, update);
   const [dialog, modal] = useState(null),
     [history, record] = useState([]);
   const tab = tabs.find((t) => t.id === active) ?? tabs.at(-1);
@@ -632,6 +635,19 @@ function App({ demo, first }) {
     reconnect: (initial) => modal({ connect: true, initial }),
     switchSchema: (p) => modal({ schemas: p.id }),
     edit: (initial) => modal({ connect: true, initial, editing: true }),
+    organize: (p) => modal({ organize: p.id }),
+    selectProject: (name) => projectState.select(name),
+    newProject: () => modal({ projectName: true }),
+    renameProject: (name) => modal({ projectName: true, rename: name }),
+    removeProject: (name) =>
+      modal({
+        message:
+          "Remove the project " +
+          name +
+          "? Its connections are kept and stay in All connections.",
+        label: "Remove",
+        action: () => projectState.remove(name),
+      }),
     duplicate(p) {
       try {
         update(duplicateProfile(profiles, p));
@@ -650,6 +666,8 @@ function App({ demo, first }) {
             profile={profile}
             available={updateInfo.version}
             profiles={profiles}
+            projects={projectState.projects}
+            project={projectState.selected}
             theme={theme === "dimmed" ? "dark" : theme}
             activeDb={profile.id}
             activeTable={tab?.table}
@@ -791,9 +809,17 @@ function App({ demo, first }) {
               : undefined
           }
           call={call}
+          projects={projectState.projects}
+          project={projectState.selected}
           onClose={() => modal(null)}
         />
       )}
+      <ProjectModals
+        dialog={dialog}
+        close={() => modal(null)}
+        state={projectState}
+        profiles={profiles}
+      />
       {dialog?.schemas && (
         <SchemaPicker
           profile={profiles.find((p) => p.id === dialog.schemas)}
