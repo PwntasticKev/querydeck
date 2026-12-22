@@ -36,7 +36,7 @@ import {
   ArrowLeftToLine,
   EyeOff,
 } from "lucide-react";
-import { Preferences, shortcut } from "./Preferences";
+import { Preferences, shortcut, mod } from "./Preferences";
 import { call, saved as setting, save } from "./ipc";
 import { layoutKey, readLayout, writeLayout } from "./gridLayout.mjs";
 import { Icon, EmptyState, workspaceScale } from "./shared";
@@ -496,6 +496,28 @@ function Results({
     handle.addEventListener("pointerup", up);
     handle.addEventListener("pointercancel", up);
   }
+  // F5 or Ctrl/⌘+R reloads a table's page, like the refresh button. Query
+  // results never rerun this way, so a write is never repeated.
+  const { refreshKey } = useStableHandlers({
+    refreshKey(e) {
+      const chord = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r";
+      if (
+        !table ||
+        e.defaultPrevented ||
+        e.shiftKey ||
+        e.altKey ||
+        !(chord || (e.key === "F5" && !e.ctrlKey && !e.metaKey)) ||
+        document.querySelector("dialog[open], .cell-input")
+      )
+        return;
+      e.preventDefault();
+      if (!busy) load(offset);
+    },
+  });
+  useEffect(() => {
+    document.addEventListener("keydown", refreshKey);
+    return () => document.removeEventListener("keydown", refreshKey);
+  }, [refreshKey]);
   // Alt+Left/Right on a heading or cell narrows or widens its column.
   function nudgeColumn(e) {
     if (!e.altKey || e.ctrlKey || e.metaKey) return false;
@@ -879,6 +901,7 @@ function Results({
           {table && (
             <Icon
               label="Refresh rows"
+              title={"Refresh rows · F5 or " + mod + " R"}
               glyph={RefreshCw}
               disabled={busy}
               onClick={() => load(offset)}
