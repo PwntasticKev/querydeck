@@ -495,6 +495,23 @@ function Results({
     handle.addEventListener("pointerup", up);
     handle.addEventListener("pointercancel", up);
   }
+  // Alt+Left/Right on a heading or cell narrows or widens its column.
+  function nudgeColumn(e) {
+    if (!e.altKey || e.ctrlKey || e.metaKey) return false;
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    const cell = e.target.closest?.("th, td");
+    if (!step || !cell || cell.cellIndex < 1 || e.target.closest(".editing"))
+      return false;
+    const i = cell.cellIndex - 1;
+    const name = columns[i];
+    if (name === undefined) return false;
+    e.preventDefault();
+    const th = scroll.current?.querySelector("thead tr")?.cells[i + 1];
+    const now =
+      widths[name] ?? th.getBoundingClientRect().width / workspaceScale(th);
+    setWidth(name, Math.max(MIN_WIDTH, now + step * (e.shiftKey ? 64 : 16)));
+    return true;
+  }
   // Fit a column to its widest heading or cell on this page. Measures the
   // content itself, so a column the table stretched can shrink back.
   function fitColumn(i, name) {
@@ -980,7 +997,7 @@ function Results({
                 schema
                   ? undefined
                   : (e) => {
-                      if (!arrows(e)) cells.onKeyDown(e);
+                      if (!nudgeColumn(e) && !arrows(e)) cells.onKeyDown(e);
                     }
               }
               className={drag.active ? "selecting-cells" : undefined}
@@ -1090,7 +1107,7 @@ function Results({
                             role="separator"
                             aria-orientation="vertical"
                             aria-label={"Resize " + name}
-                            title="Drag to resize · Double-click to fit"
+                            title="Drag to resize · Double-click to fit · Alt+Left/Right from the keyboard"
                             onPointerDown={(e) => resizeStart(e, name)}
                             onDoubleClick={() => fitColumn(i, name)}
                           />
