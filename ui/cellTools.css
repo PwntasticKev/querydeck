@@ -54,3 +54,24 @@ dialog:has(.value-viewer) {
 .value-viewer footer button {
   gap: 6px;
 }
+.value-step {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-right: auto;
+}
+.value-step small {
+  margin-left: 6px;
+  color: var(--sub);
+}
+.tab-actions.cell-menu kbd {
+  margin-left: auto;
+  padding-left: 18px;
+  background: none;
+  border: 0;
+  color: var(--sub);
+  font-size: 11.5px;
+}
+.tab-actions.cell-menu button[aria-pressed="true"] {
+  color: var(--blue);
+}

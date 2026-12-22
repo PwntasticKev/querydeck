@@ -112,3 +112,135 @@
   color: var(--blue);
   box-shadow: inset 3px 0 var(--blue);
 }
+
+/* A block of cells: tinted inside, outlined around its edge only. */
+.grid tbody td.in-range:not(.editing) {
+  background: var(--tint);
+}
+.grid tbody td.in-range.top {
+  box-shadow: inset 0 2px var(--blue);
+}
+.grid tbody td.in-range.bottom {
+  box-shadow: inset 0 -2px var(--blue);
+}
+.grid tbody td.in-range.left {
+  box-shadow: inset 2px 0 var(--blue);
+}
+.grid tbody td.in-range.right {
+  box-shadow: inset -2px 0 var(--blue);
+}
+.grid tbody td.in-range.top.left {
+  box-shadow: inset 2px 2px var(--blue);
+}
+.grid tbody td.in-range.top.right {
+  box-shadow: inset -2px 2px var(--blue);
+}
+.grid tbody td.in-range.bottom.left {
+  box-shadow: inset 2px -2px var(--blue);
+}
+.grid tbody td.in-range.bottom.right {
+  box-shadow: inset -2px -2px var(--blue);
+}
+.grid tbody td.in-range.top.bottom {
+  box-shadow:
+    inset 0 2px var(--blue),
+    inset 0 -2px var(--blue);
+}
+.grid tbody td.in-range.left.right {
+  box-shadow:
+    inset 2px 0 var(--blue),
+    inset -2px 0 var(--blue);
+}
+.grid tbody td.in-range.top.bottom.left {
+  box-shadow:
+    inset 2px 2px var(--blue),
+    inset 0 -2px var(--blue);
+}
+.grid tbody td.in-range.top.bottom.right {
+  box-shadow:
+    inset -2px 2px var(--blue),
+    inset 0 -2px var(--blue);
+}
+.grid tbody td.in-range.left.right.top {
+  box-shadow:
+    inset 2px 2px var(--blue),
+    inset -2px 0 var(--blue);
+}
+.grid tbody td.in-range.left.right.bottom {
+  box-shadow:
+    inset 2px -2px var(--blue),
+    inset -2px 0 var(--blue);
+}
+.grid tbody td.in-range.top.bottom.left.right {
+  box-shadow: inset 0 0 0 2px var(--blue);
+}
+.grid thead th.in-range button {
+  color: var(--blue);
+}
+.grid tbody tr:hover td.in-range {
+  background: var(--tint);
+}
+.grid table.selecting-cells,
+.grid table.selecting-cells * {
+  user-select: none;
+  cursor: cell;
+}
+.grid tbody td:not(.row-number):focus:not(:focus-visible) {
+  outline: none;
+}
+.grid footer .cell-tally {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 10px;
+  padding: 3px 8px;
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+}
+.grid footer .cell-tally:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.tally-menu kbd {
+  font-variant-numeric: tabular-nums;
+}
+.menu-gap {
+  display: inline-block;
+  width: 16px;
+}
+.grid thead th .col-resize {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  width: 8px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 2;
+}
+.grid thead th .col-resize:hover,
+body.resizing-column .grid thead th .col-resize:active {
+  background: linear-gradient(var(--blue), var(--blue)) center / 2px 100%
+    no-repeat;
+}
+body.resizing-column,
+body.resizing-column * {
+  cursor: col-resize !important;
+  user-select: none;
+}
+.grid tbody td.num {
+  text-align: right;
+}
+.grid thead th.num > button {
+  justify-content: flex-end;
+}
+.more-lines {
+  margin-left: 8px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--hover);
+  color: var(--sub);
+  font-size: 11px;
+}
+.grid td {
+  tab-size: 2;
+}

@@ -6,6 +6,8 @@ import { isBinary } from "./rows.mjs";
 
 export const formats = [
   { id: "tsv", label: "TSV" },
+  { id: "csv", label: "CSV" },
+  { id: "markdown", label: "Markdown" },
   { id: "json", label: "JSON" },
   { id: "insert", label: "SQL INSERT" },
 ];
@@ -47,11 +49,47 @@ export function quoteIdent(name, engine) {
   return q + name.replaceAll(q, q + q) + q;
 }
 
+const reserved = new Set(
+  (
+    "all and as asc between by case check column constraint create default " +
+    "delete desc distinct drop else end exists from group having in index " +
+    "insert into is join key like limit not null offset on or order primary " +
+    "references select set table then to union unique update user using " +
+    "values when where with"
+  ).split(" "),
+);
+
+// A name to type into SQL: bare when it is a plain lowercase identifier
+// and not a keyword, quoted for the engine otherwise.
+export function sqlName(name, engine) {
+  return /^[a-z_][a-z0-9_]*$/.test(name) && !reserved.has(name)
+    ? name
+    : quoteIdent(name, engine);
+}
+
 export function quoteLiteral(value, engine) {
   if (value === null) return "NULL";
   // MySQL treats backslash as an escape inside strings by default.
   const text = engine === "MySQL" ? value.replaceAll("\\", "\\\\") : value;
   return "'" + text.replaceAll("'", "''") + "'";
+}
+
+// A WHERE condition matching these values in one column: `=` for one value,
+// IN for several, and IS NULL folded in when a null is among them.
+export function toCondition(column, values, engine) {
+  const name = sqlName(column, engine);
+  const unique = [...new Set(values.filter((v) => v !== null))];
+  if (unique.some(isBinary))
+    throw new Error("Binary values cannot be copied as SQL.");
+  const nulls = values.includes(null);
+  const literal = (v) => quoteLiteral(v, engine);
+  const match = !unique.length
+    ? null
+    : unique.length === 1
+      ? `${name} = ${literal(unique[0])}`
+      : `${name} IN (${unique.map(literal).join(", ")})`;
+  if (!nulls) return match;
+  return match ? `(${match} OR ${name} IS NULL)` : `${name} IS NULL`;
 }
 
 // `target` is already a quoted, qualified name from the server, or empty
@@ -73,8 +111,45 @@ export function toInsert(columns, rows, engine, target) {
     .join("\n");
 }
 
+// RFC 4180: quote fields with commas, quotes or line breaks. Null is an
+// empty field and an empty string is a quoted empty field, as in TSV.
+function csvCell(value) {
+  if (value === null) return "";
+  if (value === "") return '""';
+  return /[",\r\n]/.test(value)
+    ? '"' + value.replaceAll('"', '""') + '"'
+    : value;
+}
+
+export function toCsv(columns, rows) {
+  return [columns, ...rows]
+    .map((row) => row.map(csvCell).join(","))
+    .join("\r\n");
+}
+
+// Pipes are escaped and line breaks become <br> so each row stays on one
+// line. Null shows as an italic marker so it differs from empty text.
+function markdownCell(value) {
+  if (value === null) return "*null*";
+  return value
+    .replaceAll("\\", "\\\\")
+    .replaceAll("|", "\\|")
+    .replace(/\r?\n/g, "<br>");
+}
+
+export function toMarkdown(columns, rows) {
+  const line = (cells) => "| " + cells.join(" | ") + " |";
+  return [
+    line(columns.map((c) => markdownCell(c))),
+    line(columns.map(() => "---")),
+    ...rows.map((row) => line(row.map(markdownCell))),
+  ].join("\n");
+}
+
 export function render(format, { columns, rows, engine, target }) {
   if (format === "tsv") return toTsv(columns, rows);
+  if (format === "csv") return toCsv(columns, rows);
+  if (format === "markdown") return toMarkdown(columns, rows);
   if (format === "json") return toJson(columns, rows);
   if (format === "insert") return toInsert(columns, rows, engine, target);
   throw new Error("Unknown copy format.");

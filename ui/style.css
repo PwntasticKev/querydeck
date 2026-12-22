@@ -789,3 +789,80 @@ dialog p {
     max-width: 43vw;
   }
 }
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+  margin: 0 auto;
+  padding: 56px 24px 40px;
+  max-width: 560px;
+  color: var(--sub);
+}
+.empty-state strong {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.empty-state p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.empty-state kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--bar);
+  color: var(--text);
+}
+.empty-glyph {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 6px;
+  border-radius: 50%;
+  background: var(--tint);
+  color: var(--blue);
+}
+.empty-state.ok .empty-glyph {
+  color: var(--green, var(--blue));
+}
+.empty-state.busy .empty-glyph svg {
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.empty-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--line);
+}
+.empty-actions button:not(.primary) {
+  background: var(--base);
+}
+.empty-actions button:not(.primary):hover:not(:disabled) {
+  background: var(--hover);
+}
+.empty-actions button.primary {
+  border-color: transparent;
+}
+.empty-actions button.primary kbd {
+  background: none;
+  border-color: rgb(255 255 255 / 35%);
+  color: inherit;
+}

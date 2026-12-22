@@ -29,6 +29,9 @@ pub(crate) enum Dialect {
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Op {
     Equals,
+    /// Everything except the value. Nulls are kept: excluding one value
+    /// should not also hide rows that have no value.
+    Notequals,
     Contains,
     Null,
     Notnull,
@@ -126,6 +129,11 @@ impl Filter {
             Op::Notnull => format!("{column} IS NOT NULL"),
             Op::Equals => format!(
                 "{} = {}",
+                dialect.text(&self.column),
+                dialect.literal(&self.value)
+            ),
+            Op::Notequals => format!(
+                "({} <> {} OR {column} IS NULL)",
                 dialect.text(&self.column),
                 dialect.literal(&self.value)
             ),
@@ -331,6 +339,13 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(null.filter.unwrap(), r#""body" IS NOT NULL"#);
+        let other = plan(Dialect::Sqlite, filter("body", "notequals", "x"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            other.filter.unwrap(),
+            r#"(CAST("body" AS TEXT) COLLATE BINARY <> 'x' OR "body" IS NULL)"#
+        );
     }
 
     #[test]

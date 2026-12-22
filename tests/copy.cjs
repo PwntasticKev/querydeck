@@ -76,3 +76,63 @@ test("paste accepts one matching TSV row and preserves null and empty values", a
   assert.throws(() => parseRow(fields, toTsv(fields, [row, row])));
   assert.throws(() => parseRow(fields, toTsv(fields.toReversed(), [row])));
 });
+
+test("CSV quotes commas, quotes and line breaks and keeps null empty", async () => {
+  const { toCsv } = await import("../ui/copyFormats.mjs");
+  assert.equal(
+    toCsv(
+      ["a", "b,c"],
+      [
+        ["x,y", null],
+        ['q"', ""],
+        ["line\nbreak", "plain"],
+      ],
+    ),
+    'a,"b,c"\r\n"x,y",\r\n"q""",""\r\n"line\nbreak",plain',
+  );
+});
+
+test("Markdown escapes pipes, keeps rows on one line and marks null", async () => {
+  const { toMarkdown } = await import("../ui/copyFormats.mjs");
+  assert.equal(
+    toMarkdown(
+      ["id", "a|b"],
+      [
+        ["1", "x|y\nz"],
+        ["2", null],
+      ],
+    ),
+    "| id | a\\|b |\n| --- | --- |\n| 1 | x\\|y<br>z |\n| 2 | *null* |",
+  );
+});
+
+test("every listed format renders", async () => {
+  const { formats, render } = await import("../ui/copyFormats.mjs");
+  for (const { id } of formats)
+    assert.equal(
+      typeof render(id, { columns: ["a"], rows: [["1"]], engine: "SQLite" }),
+      "string",
+    );
+});
+
+test("sqlName quotes only names that need it", async () => {
+  const { sqlName } = await import("../ui/copyFormats.mjs");
+  assert.equal(sqlName("customers", "PostgreSQL"), "customers");
+  assert.equal(sqlName("order", "PostgreSQL"), '"order"');
+  assert.equal(sqlName("UserId", "SQLite"), '"UserId"');
+  assert.equal(sqlName("my table", "MySQL"), "`my table`");
+});
+
+test("conditions use =, IN and IS NULL as the values need", async () => {
+  const { toCondition } = await import("../ui/copyFormats.mjs");
+  assert.equal(toCondition("email", ["a@b.c"], "SQLite"), "email = 'a@b.c'");
+  assert.equal(
+    toCondition("status", ["active", "pending", "active"], "PostgreSQL"),
+    "status IN ('active', 'pending')",
+  );
+  assert.equal(toCondition("note", [null], "MySQL"), "note IS NULL");
+  assert.equal(
+    toCondition("Order", ["1", null], "MySQL"),
+    "(`Order` = '1' OR `Order` IS NULL)",
+  );
+});

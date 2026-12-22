@@ -68,3 +68,27 @@ export function filterRelations(tables, filter) {
 }
 
 export const relationKinds = KINDS;
+
+// Splits a name into plain and matched pieces for the words of a filter, so
+// the sidebar can mark what matched. Overlapping matches merge.
+export function matchParts(name, filter) {
+  const text = String(name);
+  const lower = text.toLowerCase();
+  const marks = new Array(text.length).fill(false);
+  for (const word of (filter ?? "").trim().toLowerCase().split(/\s+/)) {
+    if (!word) continue;
+    for (
+      let at = lower.indexOf(word);
+      at >= 0;
+      at = lower.indexOf(word, at + 1)
+    )
+      marks.fill(true, at, at + word.length);
+  }
+  const parts = [];
+  for (let i = 0; i < text.length; i++) {
+    const last = parts.at(-1);
+    if (last && last.hit === marks[i]) last.text += text[i];
+    else parts.push({ text: text[i], hit: marks[i] });
+  }
+  return parts;
+}

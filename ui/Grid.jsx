@@ -1,4 +1,10 @@
-import React, { useState, useRef, useMemo, useLayoutEffect } from "react";
+import React, {
+  useState,
+  useRef,
+  useMemo,
+  useEffect,
+  useLayoutEffect,
+} from "react";
 import {
   SquareTerminal,
   ListFilter,
@@ -22,9 +28,18 @@ import {
   PenLine,
   Plus,
   ListChecks,
+  Play,
+  LoaderCircle,
+  Inbox,
+  SearchX,
+  FilterX,
+  ArrowLeftToLine,
+  EyeOff,
 } from "lucide-react";
-import { call } from "./ipc";
-import { Icon } from "./shared";
+import { Preferences, shortcut, mod } from "./Preferences";
+import { call, saved as setting, save } from "./ipc";
+import { layoutKey, readLayout, writeLayout } from "./gridLayout.mjs";
+import { Icon, EmptyState, workspaceScale } from "./shared";
 import { QueryColumns } from "./QueryColumns";
 import { RowChange } from "./RowChange";
 import { TableView, viewLabel } from "./TableView";
@@ -40,12 +55,52 @@ import {
   isBinary,
 } from "./rows.mjs";
 import { noRows, pickRow, allRows, pickedRows } from "./rowSelection.mjs";
+import {
+  startRange,
+  extendRange,
+  bounds,
+  cellCount,
+  moveFocus,
+  rangeValues,
+  summarize,
+  blockSize,
+} from "./cellRange.mjs";
+import { useCellDrag } from "./cellDrag";
+import { HeaderMenu } from "./HeaderMenu";
+import { Tally } from "./Tally";
 import { useStableHandlers } from "./stable";
 import { pageSize } from "./tableTools.mjs";
 import { PageNumber } from "./PageNumber";
 import { useCellTools, CopyRows } from "./CellTools";
 import { StructureDetails } from "./StructureDetails";
 const none = [];
+const MIN_WIDTH = 48;
+const numberLike = /^-?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+const MAX_FIT = 900;
+// Hidden columns and dragged widths, as rules scoped to one grid. Cells
+// keep their DOM position, so cellIndex math stays the same.
+function columnRules(id, hidden, sized) {
+  const cells = (i) => `#${id} > * > tr > :nth-child(${i + 2})`;
+  const rules = [];
+  if (hidden.size)
+    rules.push([...hidden].map(cells).join(",") + "{display:none}");
+  for (const [i, px] of sized)
+    rules.push(
+      `${cells(i)}{width:${px}px;min-width:${px}px;max-width:${px}px}`,
+    );
+  return rules.join("\n");
+}
+// Props for one row's slice of the cell rectangle. Rows outside it get
+// none, so memoized rows skip re-rendering while the block moves.
+function rowSpan(box, index) {
+  if (!box || index < box.top || index > box.bottom) return null;
+  return {
+    spanLeft: box.left,
+    spanRight: box.right,
+    spanTop: index === box.top,
+    spanBottom: index === box.bottom,
+  };
+}
 function typeIcon(name, rows, i, keys) {
   if (keys.includes(name)) return KeyRound;
   const v = rows.find((row) => row[i] != null)?.[i];
@@ -54,12 +109,22 @@ function typeIcon(name, rows, i, keys) {
   return CaseSensitive;
 }
 // `doubleClick` tabs select on click, so editing needs a second one.
-function renderCell(index, name, value, edit, keyDown, doubleClick) {
+function renderCell(
+  index,
+  name,
+  value,
+  edit,
+  keyDown,
+  doubleClick,
+  range,
+  num,
+) {
   const status =
     name === "status" && ["active", "pending", "inactive"].includes(value);
   return (
     <td
       key={index}
+      className={num ? (range ? range + " num" : "num") : range}
       tabIndex={edit ? 0 : -1}
       data-editable={edit ? "" : undefined}
       title={
@@ -80,9 +145,24 @@ function renderCell(index, name, value, edit, keyDown, doubleClick) {
           {value}
         </span>
       ) : (
-        value
+        oneLine(value)
       )}
     </td>
+  );
+}
+// Rows stay one line high. A multi-line value shows its first line and how
+// many more there are; the tooltip and the value viewer have all of it.
+function oneLine(value) {
+  const at = value.search(/\r?\n/);
+  if (at < 0) return value;
+  const more = value.slice(at).split(/\r?\n/).length - 1;
+  return (
+    <>
+      {value.slice(0, at)}
+      <span className="more-lines">
+        +{more} {more === 1 ? "line" : "lines"}
+      </span>
+    </>
   );
 }
 const Row = React.memo(function Row({
@@ -98,6 +178,11 @@ const Row = React.memo(function Row({
   select,
   selected,
   doubleClick,
+  numeric = none,
+  spanLeft = -1,
+  spanRight = -2,
+  spanTop,
+  spanBottom,
 }) {
   const pairs = keyPairs(row, columns, keys);
   const keysOk = editable && keysEditable(pairs);
@@ -170,6 +255,14 @@ const Row = React.memo(function Row({
         if (editor && column === editing)
           return <Inline key={i} editor={editor} />;
         const canEdit = keysOk && !keys.includes(column) && !isBinary(value);
+        const range =
+          i >= spanLeft && i <= spanRight
+            ? "in-range" +
+              (spanTop ? " top" : "") +
+              (spanBottom ? " bottom" : "") +
+              (i === spanLeft ? " left" : "") +
+              (i === spanRight ? " right" : "")
+            : undefined;
         return renderCell(
           i,
           column,
@@ -177,6 +270,8 @@ const Row = React.memo(function Row({
           canEdit ? edit : null,
           keyDown,
           doubleClick,
+          range,
+          numeric[i],
         );
       })}
       {alter && (
@@ -206,6 +301,7 @@ function Results({
   dismissExport,
 }) {
   const editor = useCellEditor({ tab, load, patchResult });
+  const { keys: shortcuts } = React.useContext(Preferences);
   const [chooseExport, choose] = useState(false);
   const [action, setAction] = useState(null);
   const [view, setView] = useState(false);
@@ -214,6 +310,40 @@ function Results({
     tab.gridView.current?.edit ? { choose: true } : null,
   );
   const [saved] = useState(() => tab.gridView.current);
+  // Hidden by name, so a reload or another page keeps them hidden.
+  // Tables remember their layout between sessions; query results don't,
+  // since their columns change with the SQL.
+  const remembered = tab.table ? layoutKey(tab.db, tab.table) : null;
+  const [stored] = useState(() =>
+    remembered ? readLayout(setting("gridLayout", {}), remembered) : null,
+  );
+  const [hiddenNames, setHidden] = useState(
+    () => new Set(saved?.hidden ?? stored?.hidden ?? []),
+  );
+  // Column widths in pixels by name. Unset columns size themselves.
+  const [widths, setWidths] = useState(
+    () => saved?.widths ?? stored?.widths ?? {},
+  );
+  const firstLayout = useRef(true);
+  useEffect(() => {
+    if (firstLayout.current) return void (firstLayout.current = false);
+    if (!remembered) return;
+    save(
+      "gridLayout",
+      writeLayout(setting("gridLayout", {}), remembered, {
+        widths,
+        hidden: [...hiddenNames],
+      }),
+    );
+  }, [remembered, widths, hiddenNames]);
+  function setWidth(name, px) {
+    setWidths((prev) => {
+      const next = { ...prev };
+      if (px === null) delete next[name];
+      else next[name] = Math.round(px);
+      return next;
+    });
+  }
   const [requestedPage, setPage] = useState(saved?.page ?? 0);
   const scroll = useRef(null);
   function turn(next) {
@@ -238,11 +368,21 @@ function Results({
         filter,
         sort: savedSort,
         page: requestedPage,
+        hidden: [...hiddenNames],
+        widths,
         top: node.scrollTop,
         left: node.scrollLeft,
       };
     };
-  }, [tab.gridView, schema, filter, savedSort, requestedPage]);
+  }, [
+    tab.gridView,
+    schema,
+    filter,
+    savedSort,
+    requestedPage,
+    hiddenNames,
+    widths,
+  ]);
   const { table, fields = none, offset = 0, grid, ms, busy } = tab;
   const keys = useMemo(
     () => fields.filter((r) => r[2] === "1").map((r) => r[0]),
@@ -286,6 +426,137 @@ function Results({
     () => columns.map((name, i) => typeIcon(name, rows, i, keys)),
     [columns, rows, keys],
   );
+  // Numbers line up on the right. Known column types decide; otherwise
+  // every non-null value loaded must look like a number.
+  const numeric = useMemo(
+    () =>
+      schema
+        ? none
+        : columns.map((name, i) => {
+            const type = fields.find((f) => f[0] === name)?.[1];
+            if (type)
+              return (
+                /int|real|num|dec|float|double|money|serial/i.test(type) &&
+                !/point|interval|\[\]/i.test(type)
+              );
+            let seen = false;
+            for (const row of rows) {
+              const v = row[i];
+              if (v === null) continue;
+              if (!numberLike.test(v)) return false;
+              seen = true;
+            }
+            return seen;
+          }),
+    [columns, rows, fields, schema],
+  );
+  const hidden = useMemo(
+    () =>
+      new Set(
+        schema
+          ? []
+          : columns.flatMap((name, i) => (hiddenNames.has(name) ? [i] : [])),
+      ),
+    [columns, hiddenNames, schema],
+  );
+  const shown = useMemo(
+    () => columns.flatMap((_, i) => (hidden.has(i) ? [] : [i])),
+    [columns, hidden],
+  );
+  const sized = useMemo(
+    () =>
+      schema
+        ? []
+        : columns.flatMap((name, i) =>
+            widths[name] ? [[i, widths[name]]] : [],
+          ),
+    [columns, widths, schema],
+  );
+  // Drag a heading's right edge. Pointer pixels are divided by the zoom.
+  function resizeStart(e, name) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const handle = e.currentTarget;
+    const th = handle.parentElement;
+    const scale = workspaceScale(th);
+    const start = th.getBoundingClientRect().width / scale;
+    const x0 = e.clientX;
+    handle.setPointerCapture(e.pointerId);
+    document.body.classList.add("resizing-column");
+    const move = (m) =>
+      setWidth(name, Math.max(MIN_WIDTH, start + (m.clientX - x0) / scale));
+    const up = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      handle.removeEventListener("pointercancel", up);
+      document.body.classList.remove("resizing-column");
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+    handle.addEventListener("pointercancel", up);
+  }
+  // F5 or Ctrl/⌘+R reloads a table's page, like the refresh button. Query
+  // results never rerun this way, so a write is never repeated.
+  const { refreshKey } = useStableHandlers({
+    refreshKey(e) {
+      const chord = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r";
+      if (
+        !table ||
+        e.defaultPrevented ||
+        e.shiftKey ||
+        e.altKey ||
+        !(chord || (e.key === "F5" && !e.ctrlKey && !e.metaKey)) ||
+        document.querySelector("dialog[open], .cell-input")
+      )
+        return;
+      e.preventDefault();
+      if (!busy) load(offset);
+    },
+  });
+  useEffect(() => {
+    document.addEventListener("keydown", refreshKey);
+    return () => document.removeEventListener("keydown", refreshKey);
+  }, [refreshKey]);
+  // Alt+Left/Right on a heading or cell narrows or widens its column.
+  function nudgeColumn(e) {
+    if (!e.altKey || e.ctrlKey || e.metaKey) return false;
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    const cell = e.target.closest?.("th, td");
+    if (!step || !cell || cell.cellIndex < 1 || e.target.closest(".editing"))
+      return false;
+    const i = cell.cellIndex - 1;
+    const name = columns[i];
+    if (name === undefined) return false;
+    e.preventDefault();
+    const th = scroll.current?.querySelector("thead tr")?.cells[i + 1];
+    const now =
+      widths[name] ?? th.getBoundingClientRect().width / workspaceScale(th);
+    setWidth(name, Math.max(MIN_WIDTH, now + step * (e.shiftKey ? 64 : 16)));
+    return true;
+  }
+  // Fit a column to its widest heading or cell on this page. Measures the
+  // content itself, so a column the table stretched can shrink back.
+  function fitColumn(i, name) {
+    const table = scroll.current?.querySelector("table");
+    if (!table) return;
+    const scale = workspaceScale(table);
+    const range = document.createRange();
+    let widest = MIN_WIDTH;
+    for (const row of table.rows) {
+      const cell = row.cells[i + 1];
+      if (!cell) continue;
+      const box = cell.querySelector(":scope > button") ?? cell;
+      const style = getComputedStyle(box);
+      range.selectNodeContents(box);
+      const content = range.getBoundingClientRect().width / scale;
+      const pad =
+        parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+      widest = Math.max(widest, Math.ceil(content + pad) + 2);
+    }
+    setWidth(name, Math.min(MAX_FIT, widest));
+  }
+  const tableId = "grid-" + React.useId().replace(/[^\w-]/g, "");
   const page = Math.min(
     requestedPage,
     Math.max(0, Math.ceil(visible.length / pageSize) - 1),
@@ -297,7 +568,13 @@ function Results({
   const copyTarget =
     tab.kind === "table" || tab.source ? grid?.target : undefined;
   const [selection, setSelection] = useState(noRows);
+  // A rectangle of cells, or null. Rows and cells never select at once.
+  const [range, setCells] = useState(null);
   useLayoutEffect(() => setSelection(noRows), [grid, schema, filter]);
+  useLayoutEffect(
+    () => setCells(null),
+    [grid, schema, filter, sort, page, offset],
+  );
   const picked = useMemo(
     () => pickedRows(selection, visible),
     [selection, visible],
@@ -305,6 +582,7 @@ function Results({
   // Stable, so picking a row re-renders only the rows that changed.
   const { select } = useStableHandlers({
     select(row, e) {
+      setCells(null);
       setSelection((prev) =>
         pickRow(prev, visible, row, {
           range: e?.shiftKey,
@@ -313,15 +591,113 @@ function Results({
       );
     },
   });
-  const clear = () => setSelection(noRows);
+  const clear = () => {
+    setSelection(noRows);
+    setCells(null);
+  };
+  function chooseCells(next) {
+    setSelection(noRows);
+    setCells(next);
+  }
+  const drag = useCellDrag({
+    scroll,
+    rows: displayed,
+    range,
+    chooseCells,
+    pickRows(from, to) {
+      setCells(null);
+      setSelection((prev) =>
+        pickRow(
+          pickRow(prev, visible, displayed[from]),
+          visible,
+          displayed[to],
+          { range: true },
+        ),
+      );
+    },
+  });
+  // Arrow keys walk the cells. Shift grows the block from where it started.
+  // Arrows walk the cells, Home and End go to the row's ends, Page keys
+  // move a screenful, and Ctrl (Cmd) jumps to the edge. Shift grows the
+  // block from where it started, like a spreadsheet.
+  function arrows(e) {
+    const jump = e.ctrlKey || e.metaKey;
+    const body = scroll.current?.querySelector("tbody");
+    const pageRows = Math.max(
+      1,
+      Math.floor(
+        (scroll.current?.clientHeight ?? 0) /
+          (body?.rows[0]?.offsetHeight || 33),
+      ) - 1,
+    );
+    const far = Infinity;
+    const steps = {
+      ArrowUp: [jump ? -far : -1, 0],
+      ArrowDown: [jump ? far : 1, 0],
+      ArrowLeft: [0, jump ? -far : -1],
+      ArrowRight: [0, jump ? far : 1],
+      Home: jump ? [-far, -far] : [0, -far],
+      End: jump ? [far, far] : [0, far],
+      PageUp: [-pageRows, 0],
+      PageDown: [pageRows, 0],
+    };
+    const step = steps[e.key];
+    const cell = e.target.closest?.("tbody td");
+    if (!step || !cell || e.altKey) return false;
+    if (e.target.closest(".editing")) return false;
+    const r = cell.parentElement.sectionRowIndex;
+    if (r < 0 || r >= displayed.length || !shown.length) return false;
+    e.preventDefault();
+    // Row numbers walk up and down; Right steps into the first cell.
+    if (cell.cellIndex === 0 && !range && step[1] <= 0) {
+      const to = Math.max(0, Math.min(displayed.length - 1, r + step[0]));
+      body.rows[to]?.cells[0]?.focus();
+      return true;
+    }
+    const start = cell.cellIndex > 0 ? cell.cellIndex - 1 : shown[0];
+    const here = range ?? startRange([r, start]);
+    const next =
+      range || cell.cellIndex > 0
+        ? moveFocus(here, ...step, displayed.length, shown, e.shiftKey)
+        : here;
+    chooseCells(next);
+    const [nr, nc] = next.focus;
+    body.rows[nr]?.cells[nc + 1]?.focus();
+    return true;
+  }
+  const cellsPicked = cellCount(range, hidden);
+  const tally = useMemo(
+    () =>
+      range && cellCount(range, hidden) > 1
+        ? summarize(rangeValues(range, displayed, hidden))
+        : null,
+    // `displayed` is sliced each render; the range resets when it changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [range, hidden],
+  );
   const selectAll = () => setSelection(allRows(visible));
   const everyRow = picked.length > 0 && picked.length === visible.length;
   const cells = useCellTools({
     table: fullTable,
     select,
     selectAll,
+    // Every cell on the page, for Ctrl+A from a cell.
+    selectCells: () =>
+      displayed.length &&
+      columns.length &&
+      chooseCells({
+        anchor: [0, 0],
+        focus: [displayed.length - 1, columns.length - 1],
+      }),
     clear,
     picked,
+    range,
+    hidden,
+    clearRange: () => setCells(null),
+    search: () => openFilter(),
+    filterTo: schema ? null : filterTo,
+    // Only the table view can match exactly and match null.
+    exactFilter: !!table,
     change: fullTable && keys.length && !editor.draft ? setAction : null,
     rows: displayed,
     columns,
@@ -330,6 +706,39 @@ function Results({
     error,
   });
   const alter = schema && tab.kind === "table" && grid && !busy;
+  // Narrow to rows holding a value. Tables filter in the database through
+  // the table view, so every page is searched. Results filter loaded rows.
+  async function filterTo(column, value, exclude = false) {
+    if (table) {
+      if (busy) return;
+      const message = await applyView({
+        target: grid.target,
+        filter:
+          value === null
+            ? { column, op: exclude ? "notnull" : "null", value: "" }
+            : { column, op: exclude ? "notequals" : "equals", value },
+        sort: tab.browse?.sort,
+      });
+      if (message) error(message);
+      return;
+    }
+    turn(0);
+    find(value ?? "");
+  }
+  // Opens the row filter, or focuses and selects it when already open.
+  function openFilter() {
+    focusFilter.current = true;
+    if (filter === null) {
+      turn(0);
+      find("");
+    } else
+      scroll.current
+        ?.closest(".grid")
+        ?.querySelector('input[aria-label="Filter rows"]')
+        ?.select();
+  }
+  const [header, setHeader] = useState(null);
+  const rangeBox = range && bounds(range);
   async function exportFile() {
     const csv = [columns, ...visible]
       .map((row) =>
@@ -492,6 +901,7 @@ function Results({
           {table && (
             <Icon
               label="Refresh rows"
+              title={"Refresh rows · F5 or " + mod + " R"}
               glyph={RefreshCw}
               disabled={busy}
               onClick={() => load(offset)}
@@ -568,15 +978,61 @@ function Results({
             {tab.error}
           </div>
         ) : !grid ? (
-          <p>{busy ? "Loading…" : "Run a query to see results here."}</p>
+          busy ? (
+            <EmptyState
+              glyph={LoaderCircle}
+              tone="busy"
+              title={table ? "Loading " + table + "…" : "Running…"}
+            />
+          ) : (
+            <EmptyState glyph={Play} title="No results yet">
+              {shortcuts.run || shortcuts.current ? (
+                <>
+                  {shortcuts.run && (
+                    <>
+                      <kbd>{shortcut(shortcuts.run)}</kbd> runs the editor
+                    </>
+                  )}
+                  {shortcuts.run && shortcuts.current && " · "}
+                  {shortcuts.current && (
+                    <>
+                      <kbd>{shortcut(shortcuts.current)}</kbd> runs the
+                      statement at the caret
+                    </>
+                  )}
+                </>
+              ) : (
+                "Run a query to see results here."
+              )}
+            </EmptyState>
+          )
         ) : !columns.length ? (
-          <p>Statement completed · {affected} rows affected</p>
+          <EmptyState
+            glyph={CheckCircle2}
+            tone="ok"
+            title="Statement completed"
+          >
+            {affected.toLocaleString()} {affected === 1 ? "row" : "rows"}{" "}
+            affected
+            {ms != null && " · " + ms.toFixed(2) + " ms"}
+          </EmptyState>
         ) : (
           <>
+            {(hidden.size > 0 || sized.length > 0) && (
+              <style>{columnRules(tableId, hidden, sized)}</style>
+            )}
             <table
+              id={tableId}
               onCopy={schema ? undefined : cells.onCopy}
               onPaste={fullTable ? cells.onPaste : undefined}
-              onKeyDown={schema ? undefined : cells.onKeyDown}
+              onKeyDown={
+                schema
+                  ? undefined
+                  : (e) => {
+                      if (!nudgeColumn(e) && !arrows(e)) cells.onKeyDown(e);
+                    }
+              }
+              className={drag.active ? "selecting-cells" : undefined}
             >
               <thead>
                 <tr>
@@ -604,7 +1060,53 @@ function Results({
                   {columns.map((name, i) => {
                     const Glyph = glyphs[i];
                     return (
-                      <th key={i}>
+                      <th
+                        key={i}
+                        className={
+                          [
+                            rangeBox &&
+                              i >= rangeBox.left &&
+                              i <= rangeBox.right &&
+                              "in-range",
+                            numeric[i] && "num",
+                          ]
+                            .filter(Boolean)
+                            .join(" ") || undefined
+                        }
+                        onContextMenu={
+                          schema
+                            ? undefined
+                            : (e) => {
+                                e.preventDefault();
+                                setHeader({
+                                  i,
+                                  name,
+                                  x: e.clientX,
+                                  y: e.clientY,
+                                });
+                              }
+                        }
+                        onKeyDown={
+                          schema
+                            ? undefined
+                            : (e) => {
+                                if (
+                                  e.key === "ContextMenu" ||
+                                  (e.shiftKey && e.key === "F10")
+                                ) {
+                                  e.preventDefault();
+                                  const r =
+                                    e.currentTarget.getBoundingClientRect();
+                                  setHeader({
+                                    i,
+                                    name,
+                                    x: r.left,
+                                    y: r.bottom,
+                                  });
+                                }
+                              }
+                        }
+                      >
                         <button
                           title={
                             table && !schema
@@ -631,6 +1133,17 @@ function Results({
                               <ArrowDown size={13} />
                             ))}
                         </button>
+                        {!schema && (
+                          <span
+                            className="col-resize"
+                            role="separator"
+                            aria-orientation="vertical"
+                            aria-label={"Resize " + name}
+                            title="Drag to resize · Double-click to fit · Alt+Left/Right from the keyboard"
+                            onPointerDown={(e) => resizeStart(e, name)}
+                            onDoubleClick={() => fitColumn(i, name)}
+                          />
+                        )}
                       </th>
                     );
                   })}
@@ -641,9 +1154,13 @@ function Results({
               <tbody
                 inert={!!busy}
                 onContextMenu={schema ? undefined : cells.onContextMenu}
+                onMouseDown={schema ? undefined : drag.onMouseDown}
+                onClickCapture={schema ? undefined : drag.onClickCapture}
+                onDoubleClick={schema ? undefined : cells.onDoubleClick}
               >
                 {displayed.map((row, index) => (
                   <Row
+                    {...rowSpan(rangeBox, index)}
                     key={index}
                     row={row}
                     number={start + index + 1 + (schema ? 0 : offset)}
@@ -657,6 +1174,7 @@ function Results({
                     select={schema ? null : select}
                     selected={selection.rows.has(row)}
                     doubleClick={fullTable}
+                    numeric={numeric}
                   />
                 ))}
                 {alter && (
@@ -675,9 +1193,82 @@ function Results({
                 )}
               </tbody>
             </table>
-            {!visible.length && (
-              <p>{filter ? "No matching rows" : "No rows returned"}</p>
-            )}
+            {!visible.length &&
+              (filter ? (
+                <EmptyState
+                  glyph={SearchX}
+                  title="No matching rows"
+                  action={
+                    <button
+                      onClick={() => {
+                        turn(0);
+                        find(null);
+                      }}
+                    >
+                      <X size={14} />
+                      Clear filter
+                    </button>
+                  }
+                >
+                  Nothing {table ? "on this page " : ""}contains “{filter}”.
+                </EmptyState>
+              ) : schema ? null : table && offset > 0 ? (
+                <EmptyState
+                  glyph={Inbox}
+                  title="No rows on this page"
+                  action={
+                    <button disabled={busy} onClick={() => load(0)}>
+                      <ArrowLeftToLine size={14} />
+                      First page
+                    </button>
+                  }
+                />
+              ) : table && tab.browse ? (
+                <EmptyState
+                  glyph={FilterX}
+                  title="No rows match this view"
+                  action={
+                    <button
+                      disabled={busy}
+                      onClick={async () => {
+                        const message = await applyView(null);
+                        if (message) error(message);
+                      }}
+                    >
+                      <X size={14} />
+                      Clear table view
+                    </button>
+                  }
+                >
+                  {viewLabel(tab.browse)}
+                </EmptyState>
+              ) : table ? (
+                <EmptyState
+                  glyph={Inbox}
+                  title={table + " is empty"}
+                  action={
+                    tab.kind === "table" &&
+                    !!keys.length && (
+                      <button
+                        className="primary"
+                        disabled={busy}
+                        onClick={() => setAction({})}
+                      >
+                        <Plus size={14} />
+                        Insert row
+                      </button>
+                    )
+                  }
+                >
+                  {tab.kind === "table" && keys.length
+                    ? "Add the first row. You review the SQL before it runs."
+                    : "There are no rows to show."}
+                </EmptyState>
+              ) : (
+                <EmptyState glyph={Inbox} title="No rows returned">
+                  The query ran in {ms.toFixed(2)} ms and matched nothing.
+                </EmptyState>
+              ))}
             {schema && table && (
               <StructureDetails
                 db={tab.db}
@@ -691,13 +1282,34 @@ function Results({
       </div>
       <footer>
         <span>
-          {visible.length}{" "}
-          {schema ? "columns" : visible.length === 1 ? "row" : "rows"}
+          {grid && !columns.length && !schema
+            ? affected.toLocaleString() +
+              (affected === 1 ? " row" : " rows") +
+              " affected"
+            : visible.length +
+              " " +
+              (schema ? "columns" : visible.length === 1 ? "row" : "rows")}
           {!table && truncated ? " · limit reached" : ""}
           {picked.length
             ? " · " + picked.length.toLocaleString() + " selected"
             : ""}
+          {cellsPicked > 1 ? " · " + blockSize(range, cellsPicked) : ""}
         </span>
+        {tally && <Tally tally={tally} copy={cells.copy} />}
+        {hidden.size > 0 && (
+          <button
+            className="cell-tally"
+            title={
+              "Hidden: " +
+              [...hidden].map((i) => columns[i]).join(", ") +
+              ". Click to show them."
+            }
+            onClick={() => setHidden(new Set())}
+          >
+            <EyeOff size={13} />
+            {hidden.size} hidden · Show all
+          </button>
+        )}
         {!table && visible.length > pageSize && (
           <>
             <Icon
@@ -764,6 +1376,48 @@ function Results({
         <span className="engine wide">{engine}</span>
       </footer>
       {cells.element}
+      {header && (
+        <HeaderMenu
+          {...header}
+          close={() => setHeader(null)}
+          sort={sort}
+          order={(next) => {
+            turn(0);
+            order(next);
+          }}
+          pageOnly={!!table}
+          values={visible.map((row) => row[header.i])}
+          hide={
+            shown.length > 1
+              ? () => {
+                  setCells(null);
+                  setHidden((prev) => new Set([...prev, header.name]));
+                }
+              : null
+          }
+          hiddenCount={hidden.size}
+          names={shown.map((c) => columns[c])}
+          fit={() => fitColumn(header.i, header.name)}
+          resetWidth={
+            widths[header.name] ? () => setWidth(header.name, null) : null
+          }
+          showAll={() => setHidden(new Set())}
+          engine={engine}
+          copy={cells.copy}
+          error={error}
+          selectColumn={() => {
+            if (!displayed.length) return;
+            chooseCells({
+              anchor: [0, header.i],
+              focus: [displayed.length - 1, header.i],
+            });
+            scroll.current
+              ?.querySelector("tbody")
+              ?.rows[0]?.cells[header.i + 1]?.focus({ preventScroll: true });
+          }}
+          filterRows={openFilter}
+        />
+      )}
       {action && grid && (
         <RowChange
           tab={tab}

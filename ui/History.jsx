@@ -9,8 +9,11 @@ import {
   Trash2,
   Search,
   ArrowUpRight,
+  Copy,
+  FilePlus2,
 } from "lucide-react";
 import { Icon, Modal } from "./shared";
+import { ContextMenu, menuPosition } from "./ContextMenu";
 import { EngineLogo } from "./Brand";
 import {
   historySources,
@@ -120,7 +123,9 @@ export default function History({ history, close, ...actions }) {
     [db, filter] = useState("all"),
     [status, setStatus] = useState("all"),
     [chosen, choose] = useState(null),
-    [clear, confirmClear] = useState(false);
+    [clear, confirmClear] = useState(false),
+    [menu, setMenu] = useState(null),
+    [notice, setNotice] = useState(null);
   const term = useDeferredValue(text);
 
   const sources = historySources(history);
@@ -198,6 +203,15 @@ export default function History({ history, close, ...actions }) {
                     aria-description={x.status}
                     aria-pressed={item.id === x.id}
                     onClick={() => choose(x.id)}
+                    onContextMenu={(e) => {
+                      choose(x.id);
+                      setMenu({ item: x, ...menuPosition(e) });
+                    }}
+                    title="Double-click to open as a draft"
+                    onDoubleClick={() => {
+                      const p = actions.profiles.find((p) => p.id === x.db);
+                      if (compatible(x, p)) actions.draft(x);
+                    }}
                   >
                     <span className="history-line">
                       <Glyph size={14} className={x.status} />
@@ -241,8 +255,12 @@ export default function History({ history, close, ...actions }) {
             </>
           ) : (
             <>
-              <span>
-                {items.length} of {history.length} · This session only
+              <span role="status">
+                {notice ??
+                  items.length +
+                    " of " +
+                    history.length +
+                    " · This session only"}
               </span>
               <div className="spacer" />
               <button
@@ -255,6 +273,89 @@ export default function History({ history, close, ...actions }) {
           )}
         </div>
       </div>
+      {menu && (
+        <HistoryMenu
+          {...menu}
+          pinned={pinned}
+          close={() => setMenu(null)}
+          notify={(text) => {
+            setNotice(text);
+            setTimeout(() => setNotice(null), 2000);
+          }}
+          {...actions}
+        />
+      )}
     </Modal>
+  );
+}
+
+// Right-click a run for the same actions as its detail pane, plus Copy SQL.
+function HistoryMenu({
+  item,
+  x,
+  y,
+  close,
+  notify,
+  pinned,
+  profiles,
+  tabs,
+  record,
+  draft,
+  jump,
+}) {
+  const p = profiles.find((p) => p.id === item.db);
+  const original = tabs.find((t) => t.id === item.tab && t.db === item.db);
+  const match = compatible(item, p);
+  const act = (fn) => () => {
+    close();
+    fn();
+  };
+  return (
+    <ContextMenu
+      target={{ x, y }}
+      name={item.name}
+      className="cell-menu"
+      close={close}
+    >
+      <small>{item.sql.slice(0, 60).trim()}</small>
+      <button disabled={!match} onClick={act(() => draft(item))}>
+        <FilePlus2 />
+        {match && !p.tables ? "Reconnect for draft" : "Open as draft"}
+      </button>
+      {original && (
+        <button onClick={act(() => jump(original))}>
+          <ArrowUpRight />
+          Go to tab
+        </button>
+      )}
+      <button
+        onClick={act(() =>
+          navigator.clipboard.writeText(item.sql).then(
+            () => notify("Copied SQL"),
+            () => notify("Could not copy. Select the SQL to copy it."),
+          ),
+        )}
+      >
+        <Copy />
+        Copy SQL
+      </button>
+      <hr />
+      <button
+        disabled={!item.pinned && pinned >= 20}
+        onClick={act(() =>
+          record((h) => finish(h, item.id, { pinned: !item.pinned })),
+        )}
+      >
+        {item.pinned ? <PinOff /> : <Pin />}
+        {item.pinned ? "Unpin" : "Pin for this session"}
+      </button>
+      <button
+        className="danger"
+        onClick={act(() => record((h) => h.filter((x) => x.id !== item.id)))}
+      >
+        <Trash2 />
+        Remove from history
+      </button>
+    </ContextMenu>
   );
 }

@@ -2,6 +2,7 @@ export const commands = {
   settings: ["Open settings", ","],
   openTab: ["New query", "T"],
   closeTab: ["Close tab", "W"],
+  reopenTab: ["Reopen closed tab", "Shift+T"],
   showTabs: ["Find open tabs", "Shift+O"],
   history: ["Query history", "Shift+H"],
   findTable: ["Find tables", "Shift+F"],

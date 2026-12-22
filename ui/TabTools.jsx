@@ -15,6 +15,7 @@ import {
   SquareTerminal,
   Table2,
   X,
+  RotateCcw,
 } from "lucide-react";
 import { Modal } from "./shared";
 import "./tabTools.css";
@@ -28,6 +29,8 @@ export function TabActions({
   closeTab,
   rename,
   close,
+  reopenTab,
+  canReopen,
 }) {
   function action(fn) {
     return () => {
@@ -70,6 +73,11 @@ export function TabActions({
           {label}
         </button>
       ))}
+      <hr />
+      <button disabled={!canReopen} onClick={action(reopenTab)}>
+        <RotateCcw />
+        Reopen closed tab
+      </button>
       {tabs.some((t) => t.pinned || t.busy) && (
         <small>Bulk actions keep pinned and running tabs open.</small>
       )}

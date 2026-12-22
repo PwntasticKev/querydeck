@@ -21,6 +21,17 @@ import { mod, useHints } from "./Preferences";
 
 import { Switcher } from "./Switcher";
 
+// The first line of a query tab's SQL, for its tooltip.
+function sqlPreview(t) {
+  if (t.table) return "";
+  const line = t.sql
+    ?.split("\n")
+    .find((l) => l.trim())
+    ?.trim();
+  if (!line) return "";
+  return "\n" + (line.length > 80 ? line.slice(0, 79) + "…" : line);
+}
+
 export function WorkspaceTabs({
   side,
   toggle,
@@ -40,6 +51,8 @@ export function WorkspaceTabs({
   change,
   showTabs,
   duplicate,
+  reopenTab,
+  canReopen,
 }) {
   const hint = useHints();
   const strip = useRef();
@@ -159,7 +172,8 @@ export function WorkspaceTabs({
                     (t.pinned ? " · Pinned" : "") +
                     (dirty ? " · Unsaved" : "") +
                     (i < 9 ? " · " + mod + (i + 1) : "") +
-                    " · Drag or Shift + ←/→ to move"
+                    " · Drag or Shift + ←/→ to move" +
+                    sqlPreview(t)
                   }
                   aria-label={t.title}
                   aria-description={[
@@ -225,7 +239,7 @@ export function WorkspaceTabs({
             tabs={tabs}
             change={change}
             rename={() => setTool({ id: selected.id, rename: true })}
-            {...{ close, duplicate, closeTab }}
+            {...{ close, duplicate, closeTab, reopenTab, canReopen }}
           />
         ))}
     </>
