@@ -10,6 +10,7 @@ import {
   testConnection,
 } from "./engines.mjs";
 import { FileLine } from "./FileLine";
+import { ProjectFields } from "./ProjectDialogs";
 import { HostKeyTrust, SshFields } from "./SshFields";
 import { scanHostKeys, sshHost, unknownHostKey } from "./ssh.mjs";
 import "./connect.css";
@@ -273,7 +274,15 @@ function Details({ provider, initial, rds, setRds, picker, tunnel }) {
 // With onSave the dialog edits a saved, disconnected profile: it validates
 // the details and stores them without opening a session or keeping the
 // password, which is used only by Test connection.
-export default function Connect({ initial, onClose, onConnect, onSave, call }) {
+export default function Connect({
+  initial,
+  onClose,
+  onConnect,
+  onSave,
+  call,
+  projects = [],
+  project = "",
+}) {
   const editing = !!onSave && !!initial;
   const [provider, choose] = useState(
     engines.find(
@@ -371,24 +380,31 @@ export default function Connect({ initial, onClose, onConnect, onSave, call }) {
             select={select}
             disabled={!!initial || !!busy}
           />
-          <Details
-            key={provider.name}
-            provider={provider}
-            initial={initial}
-            rds={rds}
-            setRds={(value) => {
-              clear();
-              cloud(value);
-            }}
-            picker={{ pick: call, onError: fail, clear }}
-            tunnel={{
-              hostKey: pin.key,
-              forget: () => {
+          <div className="details-column">
+            <Details
+              key={provider.name}
+              provider={provider}
+              initial={initial}
+              rds={rds}
+              setRds={(value) => {
                 clear();
-                setPin({ key: "", target: "" });
-              },
-            }}
-          />
+                cloud(value);
+              }}
+              picker={{ pick: call, onError: fail, clear }}
+              tunnel={{
+                hostKey: pin.key,
+                forget: () => {
+                  clear();
+                  setPin({ key: "", target: "" });
+                },
+              }}
+            />
+            <ProjectFields
+              projects={projects}
+              project={initial ? (initial.project ?? "") : project}
+              environment={initial?.environment ?? ""}
+            />
+          </div>
         </fieldset>
         {editing && (
           <p className="edit-note">

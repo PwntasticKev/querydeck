@@ -1,5 +1,6 @@
 import { windows, absolutePath } from "./paths.mjs";
 import { sshFields, storedSsh, sshRequest } from "./ssh.mjs";
+import { projectFields } from "./projects.mjs";
 
 // Providers share a wire protocol and editor dialect. Store UI preferences
 // separately from the canonical engine so existing profiles keep working.
@@ -39,7 +40,15 @@ export { windows };
 
 export function connection(fields, provider, id, rds, onWindows = windows) {
   const { engine, name: providerName } = provider;
-  const base = { ...(id ? { id } : {}), engine, provider: providerName };
+  const base = {
+    ...(id ? { id } : {}),
+    engine,
+    provider: providerName,
+    ...projectFields({
+      project: fields.get("project"),
+      environment: fields.get("environment"),
+    }),
+  };
   const name = fields.get("name").trim();
   if (engine === "SQLite") {
     const path = fields.get("path");
@@ -133,7 +142,13 @@ function storedProfile(record) {
     )
   )
     return null;
-  const base = { id, name, engine, ...(provider ? { provider } : {}) };
+  const base = {
+    id,
+    name,
+    engine,
+    ...(provider ? { provider } : {}),
+    ...projectFields(record),
+  };
   if (engine === "SQLite") {
     if (
       typeof path !== "string" ||

@@ -1,0 +1,167 @@
+/* Project rail beside the connection list, environment labels, and the
+   project dialogs. Semantic tokens only. */
+/* Wider than the plain sidebar so the rail never squeezes table names. */
+aside:has(.project-rail) {
+  width: 296px;
+}
+@media (min-width: 741px) {
+  .app aside:has(.project-rail) {
+    min-width: 288px;
+  }
+}
+.sidebar-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.sidebar-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.sidebar-main .sidebarTitle {
+  margin-left: 12px;
+}
+.sidebar-main .search {
+  margin-inline: 10px;
+}
+aside .sidebar-main .sources {
+  padding-inline: 8px;
+}
+.sidebar-main nav {
+  padding-inline: 6px 8px;
+}
+.sidebar-heading {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.project-rail {
+  flex: none;
+  width: 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0;
+  border-right: 1px solid var(--line);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.rail-tile {
+  position: relative;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--sub);
+  background: var(--hover);
+}
+.rail-tile:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--line);
+}
+.rail-tile[aria-pressed="true"],
+.rail-tile[aria-pressed="true"]:hover {
+  color: var(--blue);
+  background: var(--tint);
+  box-shadow: 0 0 0 1.5px var(--blue);
+}
+.rail-tile.all {
+  background: transparent;
+}
+.rail-tile.add {
+  background: transparent;
+  border: 1px dashed var(--line);
+  color: var(--muted);
+}
+.rail-tile .dot {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  box-sizing: content-box;
+  border: 2px solid var(--panel);
+}
+
+.profile-name small .env,
+.connection-text small .env {
+  font-style: normal;
+  color: var(--sub);
+}
+.profile-name small .env-staging,
+.connection-text small .env-staging {
+  color: var(--gold);
+}
+.profile-name small .env-production,
+.connection-text small .env-production {
+  color: var(--bad);
+}
+
+.project-empty {
+  display: grid;
+  gap: 6px;
+  padding: 4px 0 2px;
+}
+.project-empty p {
+  padding: 2px 6px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.project-empty button {
+  justify-self: start;
+  color: var(--blue);
+  font-size: 12px;
+  padding: 5px 6px;
+}
+
+.project-fields {
+  padding: 0 22px 23px;
+}
+.project-dialog .project-fields {
+  padding: 0;
+}
+.project-fields label,
+.environment-field {
+  display: grid;
+  gap: 6px;
+  margin: 14px 0 0;
+  color: var(--sub);
+  font-size: 12px;
+}
+.project-fields select {
+  color: var(--text);
+  background: var(--base);
+  font-size: 13px;
+  padding: 8px 10px;
+}
+.project-fields .connect-mode {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.project-dialog .destination {
+  color: var(--sub);
+  font-size: 13px;
+}
+.project-dialog .error {
+  margin-top: 12px;
+}
+
+@media (max-width: 740px) {
+  aside:has(.project-rail) {
+    width: min(340px, 92vw);
+  }
+}
+.connect .project-fields .connect-mode,
+.project-fields .connect-mode {
+  margin-top: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
