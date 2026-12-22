@@ -134,3 +134,15 @@ export const aggregates = [
   ["count", "Count"],
   ["distinct", "Distinct"],
 ];
+
+// "12 cells (3 × 4)" for a block of rows and columns, "5 cells" for a line.
+// `count` is the cell count with hidden columns left out.
+export function blockSize(range, count) {
+  const { top, bottom } = bounds(range);
+  const rows = bottom - top + 1;
+  const columns = count / rows;
+  const total = count.toLocaleString() + (count === 1 ? " cell" : " cells");
+  return rows > 1 && columns > 1
+    ? `${total} (${rows.toLocaleString()} × ${columns.toLocaleString()})`
+    : total;
+}

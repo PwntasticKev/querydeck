@@ -144,3 +144,16 @@ test("summaries add numbers and only count anything else", async () => {
   assert.deepEqual(summarize([["1", "Ada", "Ada"]]), { count: 3, distinct: 2 });
   assert.deepEqual(summarize([[null]]), { count: 0, distinct: 0 });
 });
+
+test("block size names rows and columns for a rectangle", async () => {
+  const { blockSize, cellCount } = await load();
+  const block = { anchor: [3, 0], focus: [1, 3] };
+  assert.equal(blockSize(block, cellCount(block)), "12 cells (3 × 4)");
+  // A hidden column drops out of the shape.
+  assert.equal(
+    blockSize(block, cellCount(block, new Set([2]))),
+    "9 cells (3 × 3)",
+  );
+  const line = { anchor: [0, 0], focus: [4, 0] };
+  assert.equal(blockSize(line, cellCount(line)), "5 cells");
+});

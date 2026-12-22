@@ -63,6 +63,7 @@ import {
   moveFocus,
   rangeValues,
   summarize,
+  blockSize,
 } from "./cellRange.mjs";
 import { useCellDrag } from "./cellDrag";
 import { HeaderMenu } from "./HeaderMenu";
@@ -1269,9 +1270,7 @@ function Results({
           {picked.length
             ? " · " + picked.length.toLocaleString() + " selected"
             : ""}
-          {cellsPicked > 1
-            ? " · " + cellsPicked.toLocaleString() + " cells"
-            : ""}
+          {cellsPicked > 1 ? " · " + blockSize(range, cellsPicked) : ""}
         </span>
         {tally && <Tally tally={tally} copy={cells.copy} />}
         {hidden.size > 0 && (
