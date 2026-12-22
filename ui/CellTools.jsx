@@ -71,6 +71,7 @@ export function useCellTools({
   range,
   hidden,
   clearRange,
+  search,
   select,
   selectAll,
   clear,
@@ -136,6 +137,10 @@ export function useCellTools({
     if (e.key === "Escape") clear();
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
       const key = e.key.toLowerCase();
+      if (key === "f" && search) {
+        e.preventDefault();
+        search();
+      }
       if (key === "a") {
         e.preventDefault();
         window.getSelection()?.removeAllRanges();
@@ -324,7 +329,26 @@ export function useCellTools({
       )}
     </>
   );
-  return { onContextMenu, onCopy, onPaste, onKeyDown, element, copy };
+  // Cells that can't be edited open the value viewer on double-click.
+  function onDoubleClick(e) {
+    const cell = e.target.closest("td");
+    if (!cell || cell.closest(".editing")) return;
+    if (cell.matches("[data-editable], .row-number")) return;
+    const row = rows[cell.parentElement.sectionRowIndex];
+    const index = cell.cellIndex - 1;
+    if (!row || index < 0 || index >= columns.length) return;
+    window.getSelection()?.removeAllRanges();
+    view({ column: columns[index], value: row[index] });
+  }
+  return {
+    onContextMenu,
+    onCopy,
+    onPaste,
+    onKeyDown,
+    onDoubleClick,
+    element,
+    copy,
+  };
 }
 
 // Copies the selected rows, or every row shown by the filter and sort.

@@ -208,3 +208,22 @@
   display: inline-block;
   width: 16px;
 }
+.grid thead th .col-resize {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  width: 8px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 2;
+}
+.grid thead th .col-resize:hover,
+body.resizing-column .grid thead th .col-resize:active {
+  background: linear-gradient(var(--blue), var(--blue)) center / 2px 100%
+    no-repeat;
+}
+body.resizing-column,
+body.resizing-column * {
+  cursor: col-resize !important;
+  user-select: none;
+}

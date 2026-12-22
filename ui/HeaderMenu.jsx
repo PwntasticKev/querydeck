@@ -10,6 +10,8 @@ import {
   Search,
   Eye,
   EyeOff,
+  MoveHorizontal,
+  RotateCcw,
 } from "lucide-react";
 import { ContextMenu } from "./ContextMenu";
 import { inList } from "./cellRange.mjs";
@@ -35,6 +37,8 @@ export function HeaderMenu({
   hide,
   hiddenCount,
   showAll,
+  fit,
+  resetWidth,
 }) {
   const sorted = sort?.i === i ? sort.sign : 0;
   const scope = pageOnly ? " this page" : "";
@@ -98,6 +102,16 @@ export function HeaderMenu({
         Copy as IN list
       </button>
       <hr />
+      <button onClick={act(fit)}>
+        <MoveHorizontal />
+        Fit width to content
+      </button>
+      {resetWidth && (
+        <button onClick={act(resetWidth)}>
+          <RotateCcw />
+          Reset width
+        </button>
+      )}
       <button disabled={!hide} onClick={act(() => hide())}>
         <EyeOff />
         Hide column

@@ -32,7 +32,7 @@ import {
 } from "lucide-react";
 import { Preferences, shortcut } from "./Preferences";
 import { call } from "./ipc";
-import { Icon, EmptyState } from "./shared";
+import { Icon, EmptyState, workspaceScale } from "./shared";
 import { QueryColumns } from "./QueryColumns";
 import { RowChange } from "./RowChange";
 import { TableView, viewLabel } from "./TableView";
@@ -66,6 +66,21 @@ import { PageNumber } from "./PageNumber";
 import { useCellTools, CopyRows } from "./CellTools";
 import { StructureDetails } from "./StructureDetails";
 const none = [];
+const MIN_WIDTH = 48;
+const MAX_FIT = 900;
+// Hidden columns and dragged widths, as rules scoped to one grid. Cells
+// keep their DOM position, so cellIndex math stays the same.
+function columnRules(id, hidden, sized) {
+  const cells = (i) => `#${id} > * > tr > :nth-child(${i + 2})`;
+  const rules = [];
+  if (hidden.size)
+    rules.push([...hidden].map(cells).join(",") + "{display:none}");
+  for (const [i, px] of sized)
+    rules.push(
+      `${cells(i)}{width:${px}px;min-width:${px}px;max-width:${px}px}`,
+    );
+  return rules.join("\n");
+}
 // Props for one row's slice of the cell rectangle. Rows outside it get
 // none, so memoized rows skip re-rendering while the block moves.
 function rowSpan(box, index) {
@@ -262,6 +277,16 @@ function Results({
   const [saved] = useState(() => tab.gridView.current);
   // Hidden by name, so a reload or another page keeps them hidden.
   const [hiddenNames, setHidden] = useState(() => new Set(saved?.hidden ?? []));
+  // Column widths in pixels by name. Unset columns size themselves.
+  const [widths, setWidths] = useState(() => saved?.widths ?? {});
+  function setWidth(name, px) {
+    setWidths((prev) => {
+      const next = { ...prev };
+      if (px === null) delete next[name];
+      else next[name] = Math.round(px);
+      return next;
+    });
+  }
   const [requestedPage, setPage] = useState(saved?.page ?? 0);
   const scroll = useRef(null);
   function turn(next) {
@@ -287,11 +312,20 @@ function Results({
         sort: savedSort,
         page: requestedPage,
         hidden: [...hiddenNames],
+        widths,
         top: node.scrollTop,
         left: node.scrollLeft,
       };
     };
-  }, [tab.gridView, schema, filter, savedSort, requestedPage, hiddenNames]);
+  }, [
+    tab.gridView,
+    schema,
+    filter,
+    savedSort,
+    requestedPage,
+    hiddenNames,
+    widths,
+  ]);
   const { table, fields = none, offset = 0, grid, ms, busy } = tab;
   const keys = useMemo(
     () => fields.filter((r) => r[2] === "1").map((r) => r[0]),
@@ -348,6 +382,60 @@ function Results({
     () => columns.flatMap((_, i) => (hidden.has(i) ? [] : [i])),
     [columns, hidden],
   );
+  const sized = useMemo(
+    () =>
+      schema
+        ? []
+        : columns.flatMap((name, i) =>
+            widths[name] ? [[i, widths[name]]] : [],
+          ),
+    [columns, widths, schema],
+  );
+  // Drag a heading's right edge. Pointer pixels are divided by the zoom.
+  function resizeStart(e, name) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const handle = e.currentTarget;
+    const th = handle.parentElement;
+    const scale = workspaceScale(th);
+    const start = th.getBoundingClientRect().width / scale;
+    const x0 = e.clientX;
+    handle.setPointerCapture(e.pointerId);
+    document.body.classList.add("resizing-column");
+    const move = (m) =>
+      setWidth(name, Math.max(MIN_WIDTH, start + (m.clientX - x0) / scale));
+    const up = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      handle.removeEventListener("pointercancel", up);
+      document.body.classList.remove("resizing-column");
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+    handle.addEventListener("pointercancel", up);
+  }
+  // Fit a column to its widest heading or cell on this page. Measures the
+  // content itself, so a column the table stretched can shrink back.
+  function fitColumn(i, name) {
+    const table = scroll.current?.querySelector("table");
+    if (!table) return;
+    const scale = workspaceScale(table);
+    const range = document.createRange();
+    let widest = MIN_WIDTH;
+    for (const row of table.rows) {
+      const cell = row.cells[i + 1];
+      if (!cell) continue;
+      const box = cell.querySelector(":scope > button") ?? cell;
+      const style = getComputedStyle(box);
+      range.selectNodeContents(box);
+      const content = range.getBoundingClientRect().width / scale;
+      const pad =
+        parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+      widest = Math.max(widest, Math.ceil(content + pad) + 2);
+    }
+    setWidth(name, Math.min(MAX_FIT, widest));
+  }
   const tableId = "grid-" + React.useId().replace(/[^\w-]/g, "");
   const page = Math.min(
     requestedPage,
@@ -478,6 +566,7 @@ function Results({
     range,
     hidden,
     clearRange: () => setCells(null),
+    search: () => openFilter(),
     change: fullTable && keys.length && !editor.draft ? setAction : null,
     rows: displayed,
     columns,
@@ -486,6 +575,18 @@ function Results({
     error,
   });
   const alter = schema && tab.kind === "table" && grid && !busy;
+  // Opens the row filter, or focuses and selects it when already open.
+  function openFilter() {
+    focusFilter.current = true;
+    if (filter === null) {
+      turn(0);
+      find("");
+    } else
+      scroll.current
+        ?.closest(".grid")
+        ?.querySelector('input[aria-label="Filter rows"]')
+        ?.select();
+  }
   const [header, setHeader] = useState(null);
   const rangeBox = range && bounds(range);
   async function exportFile() {
@@ -766,12 +867,8 @@ function Results({
           </EmptyState>
         ) : (
           <>
-            {hidden.size > 0 && (
-              <style>
-                {[...hidden]
-                  .map((i) => `#${tableId} > * > tr > :nth-child(${i + 2})`)
-                  .join(",") + "{display:none}"}
-              </style>
+            {(hidden.size > 0 || sized.length > 0) && (
+              <style>{columnRules(tableId, hidden, sized)}</style>
             )}
             <table
               id={tableId}
@@ -879,6 +976,17 @@ function Results({
                               <ArrowDown size={13} />
                             ))}
                         </button>
+                        {!schema && (
+                          <span
+                            className="col-resize"
+                            role="separator"
+                            aria-orientation="vertical"
+                            aria-label={"Resize " + name}
+                            title="Drag to resize · Double-click to fit"
+                            onPointerDown={(e) => resizeStart(e, name)}
+                            onDoubleClick={() => fitColumn(i, name)}
+                          />
+                        )}
                       </th>
                     );
                   })}
@@ -891,6 +999,7 @@ function Results({
                 onContextMenu={schema ? undefined : cells.onContextMenu}
                 onMouseDown={schema ? undefined : drag.onMouseDown}
                 onClickCapture={schema ? undefined : drag.onClickCapture}
+                onDoubleClick={schema ? undefined : cells.onDoubleClick}
               >
                 {displayed.map((row, index) => (
                   <Row
@@ -1131,6 +1240,10 @@ function Results({
               : null
           }
           hiddenCount={hidden.size}
+          fit={() => fitColumn(header.i, header.name)}
+          resetWidth={
+            widths[header.name] ? () => setWidth(header.name, null) : null
+          }
           showAll={() => setHidden(new Set())}
           engine={engine}
           copy={cells.copy}
@@ -1145,11 +1258,7 @@ function Results({
               ?.querySelector("tbody")
               ?.rows[0]?.cells[header.i + 1]?.focus({ preventScroll: true });
           }}
-          filterRows={() => {
-            focusFilter.current = true;
-            turn(0);
-            find(filter ?? "");
-          }}
+          filterRows={openFilter}
         />
       )}
       {action && grid && (
