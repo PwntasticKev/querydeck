@@ -6,6 +6,10 @@ name: Release
 on:
   push:
     branches: [main]
+  # Retries a release that failed, for example when no macOS runner was free.
+  # Does nothing when the latest release already matches main.
+  schedule:
+    - cron: "17 9 * * *"
   workflow_dispatch:
 
 permissions:
@@ -22,14 +26,29 @@ jobs:
     environment: release
     outputs:
       version: ${{ steps.version.outputs.version }}
-      signing: ${{ steps.signing.outputs.ready }}
+      needed: ${{ steps.needed.outputs.needed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - id: version
         run: echo "version=$(node scripts/set-version.cjs next "$GITHUB_RUN_NUMBER")" >> "$GITHUB_OUTPUT"
-      - id: signing
+      - id: needed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          needed=true
+          if [[ $GITHUB_EVENT_NAME == schedule ]]; then
+            released=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')
+            if [[ -n $released && $(gh api "repos/$GH_REPO/commits/$released" --jq .sha) == "$GITHUB_SHA" ]]; then
+              needed=false
+            fi
+          fi
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+      # Fail loudly. A skipped release means nobody receives this version.
+      - name: Check signing secrets
+        if: steps.needed.outputs.needed == 'true'
         env:
           P12: ${{ secrets.MACOS_CERT_P12 }}
           P12_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
@@ -38,22 +57,21 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: |
-          if [[ -n $P12 && -n $P12_PASSWORD && -n $IDENTITY && -n $APPLE_ID && -n $APPLE_TEAM_ID && -n $APPLE_APP_PASSWORD ]]; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::warning title=Release skipped::macOS signing secrets are not set in the release environment. See RELEASES.md."
-            echo "Release skipped: macOS signing and notarization secrets are missing. See RELEASES.md." >> "$GITHUB_STEP_SUMMARY"
+          if [[ -z $P12 || -z $P12_PASSWORD || -z $IDENTITY || -z $APPLE_ID || -z $APPLE_TEAM_ID || -z $APPLE_APP_PASSWORD ]]; then
+            echo "::error title=No release published::macOS signing secrets are not set in the release environment. Run scripts/set-release-secrets.sh. See RELEASES.md."
+            exit 1
           fi
 
   test:
     name: Tests
+    needs: plan
+    if: needs.plan.outputs.needed == 'true'
     uses: ./.github/workflows/ci.yml
 
   macos:
     name: macOS universal (signed, notarized)
     needs: [plan, test]
-    if: needs.plan.outputs.signing == 'true'
+    if: needs.plan.outputs.needed == 'true'
     runs-on: macos-latest
     environment: release
     timeout-minutes: 120
@@ -108,7 +126,7 @@ jobs:
   windows:
     name: Windows x64
     needs: [plan, test]
-    if: needs.plan.outputs.signing == 'true'
+    if: needs.plan.outputs.needed == 'true'
     runs-on: windows-latest
     timeout-minutes: 40
     env:

@@ -12,12 +12,12 @@ Every merge to `main` runs `.github/workflows/release.yml`:
 4. Builds the Windows x64 executable as a `.zip`.
 5. Publishes a GitHub release `v<version>` with the files and `SHA256SUMS.txt`, and marks it as the latest.
 
-Signing secrets live in the `release` GitHub environment, which only `main` can use. Set them once with `scripts/set-release-secrets.sh` on the Mac that holds the Developer ID certificate. Until they are set, the workflow skips the release and leaves a warning on the run.
+Signing secrets live in the `release` GitHub environment, which only `main` can use. Set them once with `scripts/set-release-secrets.sh` on the Mac that holds the Developer ID certificate. Until they are set, the workflow fails and nobody receives the new version. A daily run retries when the latest release does not match `main`, for example after no macOS runner was available.
 
 ### How people install and stay updated
 
 - First install: download `QueryDeck-<version>-macos.dmg` from the latest release and drag QueryDeck to Applications. Windows: download the `.zip`, extract `QueryDeck.exe` and run it. It is unsigned, so SmartScreen may warn.
-- macOS updates: release builds check `api.github.com` for the latest release at launch and every six hours. A newer release is downloaded into `~/Library/Caches/local.strata.desktop/Update`, checked by the shipped update helper, and offered in the sidebar as "Update to <version>". The person confirms, quits, and the helper swaps the app and keeps a backup of the previous version. The helper refuses builds that are not newer, are not signed by the same Developer ID team, or have been altered.
+- macOS updates: release builds check `api.github.com` for the latest release at launch and every six hours. A newer release is downloaded into `~/Library/Caches/local.strata.desktop/Update`, checked by the shipped update helper, and offered in the sidebar as "Update to <version>". It installs by itself the next time the person quits: the helper waits for the app to close, verifies the build again, swaps the app and keeps one backup of the previous version. The result is written to `~/Library/Logs/QueryDeck/update.log`, and a failed install is retried on the next quit. Choosing Install on quit does the same and shows a message at the end. Unsigned preview builds cannot update, so people on one must install a signed release once. The helper refuses builds that are not newer, are not signed by the same Developer ID team, or have been altered.
 - Windows updates: the same check shows "Update to <version>" and opens the releases page to download the new copy.
 - The check sends only a standard HTTPS request with a `QueryDeck/<version>` user agent. It sends no connection, query or usage data. Development builds never check.
 

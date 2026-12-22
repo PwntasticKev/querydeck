@@ -128,7 +128,11 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
             } => *flow = ControlFlow::Exit,
             // The loop exits the process without dropping open sessions,
             // so stop their SSH tunnels here.
-            Event::LoopDestroyed => querydeck::ssh::shutdown(),
+            Event::LoopDestroyed => {
+                querydeck::ssh::shutdown();
+                #[cfg(target_os = "macos")]
+                desktop::install_on_quit();
+            }
             Event::UserEvent(message) => {
                 // Blocking dialogs must run outside the WebView2 callback.
                 let v = match message {

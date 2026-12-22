@@ -13,7 +13,9 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 p12_password=$(openssl rand -hex 24)
 echo "Export the certificate: in Keychain Access, right-click \"$identity\","
-echo "choose Export, save it as $work/cert.p12, and use this password:"
+echo "choose Export, press Command+Shift+G in the save dialog to go to:"
+echo "  $work"
+echo "Save it there as cert.p12 (Personal Information Exchange) with this password:"
 echo "  $p12_password"
 read -r -p "Press Return when the file is saved... "
 [[ -s $work/cert.p12 ]] || { echo "Missing $work/cert.p12" >&2; exit 1; }
@@ -36,4 +38,5 @@ set_secret MACOS_SIGN_IDENTITY "$identity"
 set_secret APPLE_TEAM_ID "$team"
 set_secret APPLE_ID "$apple_id"
 set_secret APPLE_APP_PASSWORD "$app_password"
-echo "Done. The next merge to main publishes a signed, notarized release."
+gh workflow run release.yml --repo "$repo" --ref main
+echo "Done. A signed, notarized release of main is building now, and every merge to main publishes one."
