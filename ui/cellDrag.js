@@ -117,10 +117,15 @@ export function useCellDrag({ scroll, rows, range, chooseCells, pickRows }) {
       return;
     }
     if (modified) return;
-    if (e.shiftKey && range) {
+    // Shift-click grows the block, or starts one from the cell clicked last.
+    const from = range
+      ? null
+      : e.shiftKey && cellAt(document.activeElement, rows.length);
+    const anchor = range?.anchor ?? (from?.c >= 0 ? [from.r, from.c] : null);
+    if (e.shiftKey && anchor) {
       e.preventDefault();
-      chooseCells(extendRange(range, [at.r, at.c]));
-      begin({ anchor: range.anchor, last: [at.r, at.c], moved: true });
+      chooseCells(extendRange({ anchor, focus: anchor }, [at.r, at.c]));
+      begin({ anchor, last: [at.r, at.c], moved: true });
       return;
     }
     if (e.shiftKey) return;
