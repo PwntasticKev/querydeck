@@ -1293,6 +1293,23 @@ function Results({
                       }
                     : cells.onContextMenu
                 }
+                onKeyDown={
+                  schema
+                    ? (e) => {
+                        if (
+                          e.key !== "ContextMenu" &&
+                          !(e.shiftKey && e.key === "F10")
+                        )
+                          return;
+                        const tr = e.target.closest("tbody tr");
+                        const row = displayed[tr?.sectionRowIndex];
+                        if (!row) return;
+                        e.preventDefault();
+                        const r = e.target.getBoundingClientRect();
+                        setField({ row, x: r.left, y: r.bottom });
+                      }
+                    : undefined
+                }
                 onMouseDown={schema ? undefined : drag.onMouseDown}
                 onClickCapture={schema ? undefined : drag.onClickCapture}
                 onDoubleClick={schema ? undefined : cells.onDoubleClick}
