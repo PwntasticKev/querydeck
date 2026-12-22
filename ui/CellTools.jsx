@@ -7,12 +7,21 @@ import {
   Rows3,
   CopyPlus,
   Trash2,
+  Table,
+  Brackets,
 } from "lucide-react";
 import { ContextMenu } from "./ContextMenu";
 import { Icon } from "./shared";
 import { formats, render, parseRow, toTsv } from "./copyFormats.mjs";
 import { isBinary } from "./rows.mjs";
 import { ValueViewer } from "./ValueViewer";
+import {
+  cellCount,
+  inRange,
+  rangeTsv,
+  rangeValues,
+  inList,
+} from "./cellRange.mjs";
 import "./cellTools.css";
 
 const glyphs = { tsv: Rows3, json: Braces, insert: Code2 };
@@ -51,6 +60,8 @@ export function useCellTools({
   error,
   table,
   picked,
+  range,
+  clearRange,
   select,
   selectAll,
   clear,
@@ -59,6 +70,17 @@ export function useCellTools({
   const [menu, setMenu] = useState(null);
   const [viewing, view] = useState(null);
   const { notice, copy } = useCopy(error);
+  const cells = cellCount(range);
+  // A block of cells copies as itself. Text highlighted inside one cell
+  // and open editors keep the normal text copy.
+  function copiesCells(e) {
+    return (
+      cells > 0 &&
+      !e.target.closest(".editing") &&
+      window.getSelection()?.isCollapsed !== false
+    );
+  }
+  const cellWord = (n) => n.toLocaleString() + (n === 1 ? " cell" : " cells");
   // Highlighted text and open editors keep the normal text copy.
   function copiesRows(e) {
     return (
@@ -76,6 +98,11 @@ export function useCellTools({
     );
   }
   function onCopy(e) {
+    if (copiesCells(e)) {
+      e.preventDefault();
+      e.clipboardData.setData("text/plain", rangeTsv(range, columns, rows));
+      return;
+    }
     if (!copiesRows(e)) return;
     e.preventDefault();
     e.clipboardData.setData("text/plain", toTsv(columns, picked));
@@ -104,7 +131,10 @@ export function useCellTools({
       }
       // The native Copy command can stay disabled without selected text, so
       // handle the shortcut here. onCopy still serves the Edit menu.
-      if (key === "c" && copiesRows(e)) {
+      if (key === "c" && copiesCells(e)) {
+        e.preventDefault();
+        copy(rangeTsv(range, columns, rows), cellWord(cells));
+      } else if (key === "c" && copiesRows(e)) {
         e.preventDefault();
         copy(toTsv(columns, picked), plural(picked.length));
       }
@@ -118,9 +148,14 @@ export function useCellTools({
     const index = (cell?.cellIndex ?? 0) - 1;
     if (!row || cell.closest(".editing") || index >= columns.length) return;
     e.preventDefault();
+    const r = cell.parentElement.sectionRowIndex;
+    // Inside a block of cells, act on the block. Outside it, drop the block.
+    const block = cells > 1 && index >= 0 && inRange(range, r, index);
+    if (range && !block) clearRange();
     // Keep a selection of several rows when the click lands inside it.
     const several = picked.length > 1 && picked.includes(row);
-    if (!several && (table || index < 0 || picked.length)) select(row);
+    if (!block && !several && (table || index < 0 || picked.length))
+      select(row);
     cell.focus({ preventScroll: true });
     const rect = cell.getBoundingClientRect();
     setMenu({
@@ -131,6 +166,7 @@ export function useCellTools({
       column: index < 0 ? "Row " + cell.textContent : columns[index],
       hasCell: index >= 0,
       value: row[index],
+      block,
     });
   }
   function act(kind) {
@@ -158,7 +194,51 @@ export function useCellTools({
           className="cell-menu"
           close={() => setMenu(null)}
         >
-          <small title={menu.column}>{menu.column}</small>
+          <small title={menu.column}>
+            {menu.block ? cellWord(cells) + " selected" : menu.column}
+          </small>
+          {menu.block && (
+            <>
+              <button
+                onClick={() => {
+                  setMenu(null);
+                  copy(rangeTsv(range, columns, rows), cellWord(cells));
+                }}
+              >
+                <Copy />
+                Copy {cellWord(cells)}
+              </button>
+              <button
+                onClick={() => {
+                  setMenu(null);
+                  copy(
+                    rangeTsv(range, columns, rows, { headers: true }),
+                    cellWord(cells) + " with headings",
+                  );
+                }}
+              >
+                <Table />
+                Copy with headings
+              </button>
+              <button
+                onClick={() => {
+                  setMenu(null);
+                  try {
+                    copy(
+                      inList(rangeValues(range, rows).flat(), engine),
+                      "IN list",
+                    );
+                  } catch (err) {
+                    error(err.message);
+                  }
+                }}
+              >
+                <Brackets />
+                Copy as IN list
+              </button>
+              <hr />
+            </>
+          )}
           {menu.hasCell && (
             <>
               <button
@@ -182,19 +262,21 @@ export function useCellTools({
               </button>
             </>
           )}
-          {formats.map(({ id, label }) => {
-            const Glyph = glyphs[id];
-            const { length } = menu.copyRows;
-            const what = length === 1 ? "row" : plural(length);
-            return (
-              <button key={id} onClick={() => copyMenuRows(id)}>
-                <Glyph />
-                Copy {what}
-                {id === "tsv" ? "" : " as " + label}
-              </button>
-            );
-          })}
+          {!menu.block &&
+            formats.map(({ id, label }) => {
+              const Glyph = glyphs[id];
+              const { length } = menu.copyRows;
+              const what = length === 1 ? "row" : plural(length);
+              return (
+                <button key={id} onClick={() => copyMenuRows(id)}>
+                  <Glyph />
+                  Copy {what}
+                  {id === "tsv" ? "" : " as " + label}
+                </button>
+              );
+            })}
           {change &&
+            !menu.block &&
             menu.copyRows.length === 1 &&
             (unsafeRow(menu.row) ? (
               <small>Use manual SQL for binary or lossy values.</small>

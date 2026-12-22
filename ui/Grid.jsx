@@ -40,12 +40,40 @@ import {
   isBinary,
 } from "./rows.mjs";
 import { noRows, pickRow, allRows, pickedRows } from "./rowSelection.mjs";
+import {
+  startRange,
+  extendRange,
+  bounds,
+  cellCount,
+  moveFocus,
+  rangeValues,
+  summarize,
+} from "./cellRange.mjs";
+import { useCellDrag } from "./cellDrag";
+import { HeaderMenu } from "./HeaderMenu";
 import { useStableHandlers } from "./stable";
 import { pageSize } from "./tableTools.mjs";
 import { PageNumber } from "./PageNumber";
 import { useCellTools, CopyRows } from "./CellTools";
 import { StructureDetails } from "./StructureDetails";
 const none = [];
+const numberText = new Intl.NumberFormat(undefined, {
+  maximumFractionDigits: 4,
+});
+function formatNumber(n) {
+  return numberText.format(n);
+}
+// Props for one row's slice of the cell rectangle. Rows outside it get
+// none, so memoized rows skip re-rendering while the block moves.
+function rowSpan(box, index) {
+  if (!box || index < box.top || index > box.bottom) return null;
+  return {
+    spanLeft: box.left,
+    spanRight: box.right,
+    spanTop: index === box.top,
+    spanBottom: index === box.bottom,
+  };
+}
 function typeIcon(name, rows, i, keys) {
   if (keys.includes(name)) return KeyRound;
   const v = rows.find((row) => row[i] != null)?.[i];
@@ -54,12 +82,13 @@ function typeIcon(name, rows, i, keys) {
   return CaseSensitive;
 }
 // `doubleClick` tabs select on click, so editing needs a second one.
-function renderCell(index, name, value, edit, keyDown, doubleClick) {
+function renderCell(index, name, value, edit, keyDown, doubleClick, range) {
   const status =
     name === "status" && ["active", "pending", "inactive"].includes(value);
   return (
     <td
       key={index}
+      className={range}
       tabIndex={edit ? 0 : -1}
       data-editable={edit ? "" : undefined}
       title={
@@ -98,6 +127,10 @@ const Row = React.memo(function Row({
   select,
   selected,
   doubleClick,
+  spanLeft = -1,
+  spanRight = -2,
+  spanTop,
+  spanBottom,
 }) {
   const pairs = keyPairs(row, columns, keys);
   const keysOk = editable && keysEditable(pairs);
@@ -170,6 +203,14 @@ const Row = React.memo(function Row({
         if (editor && column === editing)
           return <Inline key={i} editor={editor} />;
         const canEdit = keysOk && !keys.includes(column) && !isBinary(value);
+        const range =
+          i >= spanLeft && i <= spanRight
+            ? "in-range" +
+              (spanTop ? " top" : "") +
+              (spanBottom ? " bottom" : "") +
+              (i === spanLeft ? " left" : "") +
+              (i === spanRight ? " right" : "")
+            : undefined;
         return renderCell(
           i,
           column,
@@ -177,6 +218,7 @@ const Row = React.memo(function Row({
           canEdit ? edit : null,
           keyDown,
           doubleClick,
+          range,
         );
       })}
       {alter && (
@@ -297,7 +339,13 @@ function Results({
   const copyTarget =
     tab.kind === "table" || tab.source ? grid?.target : undefined;
   const [selection, setSelection] = useState(noRows);
+  // A rectangle of cells, or null. Rows and cells never select at once.
+  const [range, setCells] = useState(null);
   useLayoutEffect(() => setSelection(noRows), [grid, schema, filter]);
+  useLayoutEffect(
+    () => setCells(null),
+    [grid, schema, filter, sort, page, offset],
+  );
   const picked = useMemo(
     () => pickedRows(selection, visible),
     [selection, visible],
@@ -305,6 +353,7 @@ function Results({
   // Stable, so picking a row re-renders only the rows that changed.
   const { select } = useStableHandlers({
     select(row, e) {
+      setCells(null);
       setSelection((prev) =>
         pickRow(prev, visible, row, {
           range: e?.shiftKey,
@@ -313,7 +362,73 @@ function Results({
       );
     },
   });
-  const clear = () => setSelection(noRows);
+  const clear = () => {
+    setSelection(noRows);
+    setCells(null);
+  };
+  function chooseCells(next) {
+    setSelection(noRows);
+    setCells(next);
+  }
+  const drag = useCellDrag({
+    scroll,
+    rows: displayed,
+    range,
+    chooseCells,
+    pickRows(from, to) {
+      setCells(null);
+      setSelection((prev) =>
+        pickRow(
+          pickRow(prev, visible, displayed[from]),
+          visible,
+          displayed[to],
+          { range: true },
+        ),
+      );
+    },
+  });
+  // Arrow keys walk the cells. Shift grows the block from where it started.
+  function arrows(e) {
+    const steps = {
+      ArrowUp: [-1, 0],
+      ArrowDown: [1, 0],
+      ArrowLeft: [0, -1],
+      ArrowRight: [0, 1],
+    };
+    const step = steps[e.key];
+    const cell = e.target.closest?.("tbody td");
+    if (!step || !cell || e.altKey || e.metaKey || e.ctrlKey) return false;
+    if (e.target.closest(".editing")) return false;
+    const r = cell.parentElement.sectionRowIndex;
+    if (r < 0 || r >= displayed.length || !columns.length) return false;
+    e.preventDefault();
+    const body = scroll.current.querySelector("tbody");
+    // Row numbers walk up and down; Right steps into the first cell.
+    if (cell.cellIndex === 0 && !range && step[1] <= 0) {
+      const to = Math.max(0, Math.min(displayed.length - 1, r + step[0]));
+      body.rows[to]?.cells[0]?.focus();
+      return true;
+    }
+    const here = range ?? startRange([r, Math.max(0, cell.cellIndex - 1)]);
+    const next =
+      range || cell.cellIndex > 0
+        ? moveFocus(here, ...step, displayed.length, columns.length, e.shiftKey)
+        : here;
+    chooseCells(next);
+    const [nr, nc] = next.focus;
+    body.rows[nr]?.cells[nc + 1]?.focus();
+    return true;
+  }
+  const cellsPicked = cellCount(range);
+  const tally = useMemo(
+    () =>
+      range && cellCount(range) > 1
+        ? summarize(rangeValues(range, displayed))
+        : null,
+    // `displayed` is sliced each render; the range resets when it changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [range],
+  );
   const selectAll = () => setSelection(allRows(visible));
   const everyRow = picked.length > 0 && picked.length === visible.length;
   const cells = useCellTools({
@@ -322,6 +437,8 @@ function Results({
     selectAll,
     clear,
     picked,
+    range,
+    clearRange: () => setCells(null),
     change: fullTable && keys.length && !editor.draft ? setAction : null,
     rows: displayed,
     columns,
@@ -330,6 +447,8 @@ function Results({
     error,
   });
   const alter = schema && tab.kind === "table" && grid && !busy;
+  const [header, setHeader] = useState(null);
+  const rangeBox = range && bounds(range);
   async function exportFile() {
     const csv = [columns, ...visible]
       .map((row) =>
@@ -576,7 +695,14 @@ function Results({
             <table
               onCopy={schema ? undefined : cells.onCopy}
               onPaste={fullTable ? cells.onPaste : undefined}
-              onKeyDown={schema ? undefined : cells.onKeyDown}
+              onKeyDown={
+                schema
+                  ? undefined
+                  : (e) => {
+                      if (!arrows(e)) cells.onKeyDown(e);
+                    }
+              }
+              className={drag.active ? "selecting-cells" : undefined}
             >
               <thead>
                 <tr>
@@ -604,7 +730,47 @@ function Results({
                   {columns.map((name, i) => {
                     const Glyph = glyphs[i];
                     return (
-                      <th key={i}>
+                      <th
+                        key={i}
+                        className={
+                          rangeBox && i >= rangeBox.left && i <= rangeBox.right
+                            ? "in-range"
+                            : undefined
+                        }
+                        onContextMenu={
+                          schema
+                            ? undefined
+                            : (e) => {
+                                e.preventDefault();
+                                setHeader({
+                                  i,
+                                  name,
+                                  x: e.clientX,
+                                  y: e.clientY,
+                                });
+                              }
+                        }
+                        onKeyDown={
+                          schema
+                            ? undefined
+                            : (e) => {
+                                if (
+                                  e.key === "ContextMenu" ||
+                                  (e.shiftKey && e.key === "F10")
+                                ) {
+                                  e.preventDefault();
+                                  const r =
+                                    e.currentTarget.getBoundingClientRect();
+                                  setHeader({
+                                    i,
+                                    name,
+                                    x: r.left,
+                                    y: r.bottom,
+                                  });
+                                }
+                              }
+                        }
+                      >
                         <button
                           title={
                             table && !schema
@@ -641,9 +807,12 @@ function Results({
               <tbody
                 inert={!!busy}
                 onContextMenu={schema ? undefined : cells.onContextMenu}
+                onMouseDown={schema ? undefined : drag.onMouseDown}
+                onClickCapture={schema ? undefined : drag.onClickCapture}
               >
                 {displayed.map((row, index) => (
                   <Row
+                    {...rowSpan(rangeBox, index)}
                     key={index}
                     row={row}
                     number={start + index + 1 + (schema ? 0 : offset)}
@@ -697,7 +866,18 @@ function Results({
           {picked.length
             ? " · " + picked.length.toLocaleString() + " selected"
             : ""}
+          {cellsPicked > 1
+            ? " · " + cellsPicked.toLocaleString() + " cells"
+            : ""}
         </span>
+        {tally?.sum !== undefined && (
+          <span
+            className="cell-tally"
+            title="Sum and average of the selected numbers"
+          >
+            Sum {formatNumber(tally.sum)} · Avg {formatNumber(tally.average)}
+          </span>
+        )}
         {!table && visible.length > pageSize && (
           <>
             <Icon
@@ -764,6 +944,37 @@ function Results({
         <span className="engine wide">{engine}</span>
       </footer>
       {cells.element}
+      {header && (
+        <HeaderMenu
+          {...header}
+          close={() => setHeader(null)}
+          sort={sort}
+          order={(next) => {
+            turn(0);
+            order(next);
+          }}
+          pageOnly={!!table}
+          values={visible.map((row) => row[header.i])}
+          engine={engine}
+          copy={cells.copy}
+          error={error}
+          selectColumn={() => {
+            if (!displayed.length) return;
+            chooseCells({
+              anchor: [0, header.i],
+              focus: [displayed.length - 1, header.i],
+            });
+            scroll.current
+              ?.querySelector("tbody")
+              ?.rows[0]?.cells[header.i + 1]?.focus({ preventScroll: true });
+          }}
+          filterRows={() => {
+            focusFilter.current = true;
+            turn(0);
+            find(filter ?? "");
+          }}
+        />
+      )}
       {action && grid && (
         <RowChange
           tab={tab}
