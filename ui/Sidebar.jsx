@@ -44,6 +44,8 @@ import { call, save, saved } from "./ipc";
 import { SideDivider } from "./SideDivider";
 import { filterRelations, relationKinds } from "./schema.mjs";
 import { canEdit } from "./profiles.mjs";
+import { sqlName } from "./copyFormats.mjs";
+import { SQL_NAME } from "./EditorMenu";
 import { canSwitch, schemaWord } from "./schemaSwitch.mjs";
 import { environmentLabel, inProject } from "./projects.mjs";
 import { ProjectRail } from "./ProjectRail";
@@ -67,8 +69,16 @@ const Relation = memo(function Relation({
   context,
   open,
   error,
+  engine,
 }) {
   const [expanded, set] = useState(null);
+  // Drag a table or column into the SQL editor to type its name there.
+  const dragName = (text) => (e) => {
+    const name = sqlName(text, engine);
+    e.dataTransfer.setData("text/plain", name);
+    e.dataTransfer.setData(SQL_NAME, name);
+    e.dataTransfer.effectAllowed = "copy";
+  };
   const [field, setField] = useState(null);
   // Reuse the row DOM but never show fields from a previous schema.
   const fields =
@@ -97,7 +107,12 @@ const Relation = memo(function Relation({
         >
           {fields ? expandedArrow : arrow}
         </button>
-        <button onClick={() => open(db, name, kind)} title={name}>
+        <button
+          onClick={() => open(db, name, kind)}
+          title={name + " · Drag into the editor to insert its name"}
+          draggable
+          onDragStart={dragName(name)}
+        >
           {kind === "table" ? tableIcon : viewIcon}
           <span>{name}</span>
           {pinned && <Pin size={13} aria-label="Pinned" />}
@@ -107,6 +122,9 @@ const Relation = memo(function Relation({
         <div
           className="field"
           key={field}
+          draggable
+          onDragStart={dragName(field)}
+          title={field + " · Drag into the editor to insert its name"}
           onContextMenu={(e) => setField({ field, type, ...menuPosition(e) })}
         >
           {pk === "1" ? <KeyRound size={13} /> : <Columns3 size={13} />}
@@ -315,6 +333,7 @@ const Tree = memo(function Tree({
                     revision={p.revision}
                     name={name}
                     db={p.id}
+                    engine={p.engine}
                     kind={kind}
                     pinned={pins.has(name)}
                     active={activeTable === name}

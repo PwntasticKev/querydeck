@@ -114,3 +114,11 @@ test("every listed format renders", async () => {
       "string",
     );
 });
+
+test("sqlName quotes only names that need it", async () => {
+  const { sqlName } = await import("../ui/copyFormats.mjs");
+  assert.equal(sqlName("customers", "PostgreSQL"), "customers");
+  assert.equal(sqlName("order", "PostgreSQL"), '"order"');
+  assert.equal(sqlName("UserId", "SQLite"), '"UserId"');
+  assert.equal(sqlName("my table", "MySQL"), "`my table`");
+});

@@ -49,6 +49,24 @@ export function quoteIdent(name, engine) {
   return q + name.replaceAll(q, q + q) + q;
 }
 
+const reserved = new Set(
+  (
+    "all and as asc between by case check column constraint create default " +
+    "delete desc distinct drop else end exists from group having in index " +
+    "insert into is join key like limit not null offset on or order primary " +
+    "references select set table then to union unique update user using " +
+    "values when where with"
+  ).split(" "),
+);
+
+// A name to type into SQL: bare when it is a plain lowercase identifier
+// and not a keyword, quoted for the engine otherwise.
+export function sqlName(name, engine) {
+  return /^[a-z_][a-z0-9_]*$/.test(name) && !reserved.has(name)
+    ? name
+    : quoteIdent(name, engine);
+}
+
 export function quoteLiteral(value, engine) {
   if (value === null) return "NULL";
   // MySQL treats backslash as an escape inside strings by default.

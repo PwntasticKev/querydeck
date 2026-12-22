@@ -12,9 +12,36 @@ import {
   ListTree,
 } from "lucide-react";
 import { toggleComment, selectAll } from "@codemirror/commands";
+import { EditorView } from "@codemirror/view";
 import { flushSync } from "react-dom";
 import { ContextMenu } from "./ContextMenu";
 import { Preferences, shortcut, mod } from "./Preferences";
+
+// Names dragged from the sidebar carry this type as well as plain text.
+export const SQL_NAME = "application/x-querydeck-name";
+
+// Drops a sidebar name at the pointer with a space on either side where it
+// would otherwise run into a neighbouring word.
+export const nameDrop = EditorView.domEventHandlers({
+  drop(event, view) {
+    const name = event.dataTransfer?.getData(SQL_NAME);
+    if (!name) return false;
+    const pos = view.posAtCoords({ x: event.clientX, y: event.clientY }, false);
+    const before = view.state.sliceDoc(Math.max(0, pos - 1), pos);
+    const after = view.state.sliceDoc(pos, pos + 1);
+    const word = /[\w"`)]/;
+    const insert =
+      (word.test(before) ? " " : "") + name + (word.test(after) ? " " : "");
+    event.preventDefault();
+    view.focus();
+    view.dispatch({
+      changes: { from: pos, insert },
+      selection: { anchor: pos + insert.length },
+      userEvent: "input.drop",
+    });
+    return true;
+  },
+});
 
 // Right-click in the SQL editor. A click outside the current selection moves
 // the caret there first, like every text editor, so Run current and Explain

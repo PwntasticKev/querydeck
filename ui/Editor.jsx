@@ -21,7 +21,7 @@ import { Square, ListTree, History, AlignLeft, FolderOpen } from "lucide-react";
 import { Icon } from "./shared";
 import { schemaExtension } from "./editorSchema.mjs";
 import { TransactionState } from "./Transaction";
-import { EditorMenu, editorMenuTarget } from "./EditorMenu";
+import { EditorMenu, editorMenuTarget, nameDrop } from "./EditorMenu";
 const colors = HighlightStyle.define([
   { tag: tags.keyword, color: "var(--keyword)" },
   { tag: tags.string, color: "var(--string)" },
@@ -173,6 +173,7 @@ export function Editor({
       extensions: [
         basicSetup,
         sectionHighlight,
+        nameDrop,
         presentation.of([]),
         metadata.of(schema),
         syntaxHighlighting(colors),
