@@ -6,6 +6,8 @@ import { isBinary } from "./rows.mjs";
 
 export const formats = [
   { id: "tsv", label: "TSV" },
+  { id: "csv", label: "CSV" },
+  { id: "markdown", label: "Markdown" },
   { id: "json", label: "JSON" },
   { id: "insert", label: "SQL INSERT" },
 ];
@@ -73,8 +75,45 @@ export function toInsert(columns, rows, engine, target) {
     .join("\n");
 }
 
+// RFC 4180: quote fields with commas, quotes or line breaks. Null is an
+// empty field and an empty string is a quoted empty field, as in TSV.
+function csvCell(value) {
+  if (value === null) return "";
+  if (value === "") return '""';
+  return /[",\r\n]/.test(value)
+    ? '"' + value.replaceAll('"', '""') + '"'
+    : value;
+}
+
+export function toCsv(columns, rows) {
+  return [columns, ...rows]
+    .map((row) => row.map(csvCell).join(","))
+    .join("\r\n");
+}
+
+// Pipes are escaped and line breaks become <br> so each row stays on one
+// line. Null shows as an italic marker so it differs from empty text.
+function markdownCell(value) {
+  if (value === null) return "*null*";
+  return value
+    .replaceAll("\\", "\\\\")
+    .replaceAll("|", "\\|")
+    .replace(/\r?\n/g, "<br>");
+}
+
+export function toMarkdown(columns, rows) {
+  const line = (cells) => "| " + cells.join(" | ") + " |";
+  return [
+    line(columns.map((c) => markdownCell(c))),
+    line(columns.map(() => "---")),
+    ...rows.map((row) => line(row.map(markdownCell))),
+  ].join("\n");
+}
+
 export function render(format, { columns, rows, engine, target }) {
   if (format === "tsv") return toTsv(columns, rows);
+  if (format === "csv") return toCsv(columns, rows);
+  if (format === "markdown") return toMarkdown(columns, rows);
   if (format === "json") return toJson(columns, rows);
   if (format === "insert") return toInsert(columns, rows, engine, target);
   throw new Error("Unknown copy format.");

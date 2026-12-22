@@ -76,3 +76,41 @@ test("paste accepts one matching TSV row and preserves null and empty values", a
   assert.throws(() => parseRow(fields, toTsv(fields, [row, row])));
   assert.throws(() => parseRow(fields, toTsv(fields.toReversed(), [row])));
 });
+
+test("CSV quotes commas, quotes and line breaks and keeps null empty", async () => {
+  const { toCsv } = await import("../ui/copyFormats.mjs");
+  assert.equal(
+    toCsv(
+      ["a", "b,c"],
+      [
+        ["x,y", null],
+        ['q"', ""],
+        ["line\nbreak", "plain"],
+      ],
+    ),
+    'a,"b,c"\r\n"x,y",\r\n"q""",""\r\n"line\nbreak",plain',
+  );
+});
+
+test("Markdown escapes pipes, keeps rows on one line and marks null", async () => {
+  const { toMarkdown } = await import("../ui/copyFormats.mjs");
+  assert.equal(
+    toMarkdown(
+      ["id", "a|b"],
+      [
+        ["1", "x|y\nz"],
+        ["2", null],
+      ],
+    ),
+    "| id | a\\|b |\n| --- | --- |\n| 1 | x\\|y<br>z |\n| 2 | *null* |",
+  );
+});
+
+test("every listed format renders", async () => {
+  const { formats, render } = await import("../ui/copyFormats.mjs");
+  for (const { id } of formats)
+    assert.equal(
+      typeof render(id, { columns: ["a"], rows: [["1"]], engine: "SQLite" }),
+      "string",
+    );
+});
