@@ -69,6 +69,7 @@ const Relation = memo(function Relation({
   error,
 }) {
   const [expanded, set] = useState(null);
+  const [field, setField] = useState(null);
   // Reuse the row DOM but never show fields from a previous schema.
   const fields =
     expanded && expanded.revision === revision ? expanded.rows : null;
@@ -103,12 +104,49 @@ const Relation = memo(function Relation({
         </button>
       </div>
       {fields?.map(([field, type, pk]) => (
-        <div className="field" key={field}>
+        <div
+          className="field"
+          key={field}
+          onContextMenu={(e) => setField({ field, type, ...menuPosition(e) })}
+        >
           {pk === "1" ? <KeyRound size={13} /> : <Columns3 size={13} />}
           <span>{field}</span>
           <small>{type}</small>
         </div>
       ))}
+      {field && (
+        <ContextMenu
+          target={field}
+          name={field.field}
+          className="cell-menu"
+          close={() => setField(null)}
+        >
+          <small>
+            {name}.{field.field}
+          </small>
+          {[
+            ["Copy column name", field.field],
+            ["Copy table.column", name + "." + field.field],
+            ["Copy type", field.type],
+          ].map(([label, text]) => (
+            <button
+              key={label}
+              disabled={!text}
+              onClick={() => {
+                setField(null);
+                navigator.clipboard
+                  .writeText(text)
+                  .catch(() =>
+                    error("Could not copy. Clipboard access is unavailable."),
+                  );
+              }}
+            >
+              <Copy />
+              {label}
+            </button>
+          ))}
+        </ContextMenu>
+      )}
     </>
   );
 });
