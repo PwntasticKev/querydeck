@@ -121,15 +121,16 @@ function Source({
 }) {
   const [menu, setMenu] = useState(null);
   const found = p.tables;
-  const actions = [
+  const quick = [
     found && ["Refresh schema", RefreshCw, () => refresh(p.id)],
     canEdit(p) && ["Edit connection", Pencil, () => edit(p)],
     p.id !== "sample" && ["Duplicate connection", Copy, () => duplicate(p)],
     p.id !== "sample" &&
-      (found || p.retired
-        ? ["Disconnect", Unplug, () => disconnect(p)]
-        : ["Remove profile", Trash2, () => remove(p)]),
+      (found || p.retired) && ["Disconnect", Unplug, () => disconnect(p)],
   ].filter(Boolean);
+  const removal = ["Remove connection", Trash2, () => remove(p)];
+  // Live rows keep removal in the menu so the hover icons stay compact.
+  const icons = found || p.retired ? quick : [...quick, removal];
   const act = (fn) => () => {
     setMenu(null);
     fn();
@@ -153,7 +154,7 @@ function Source({
         <i className={found ? "dot" : "dot off"} />
       </button>
       <div className="profile-actions">
-        {actions.map(([label, glyph, fn]) => (
+        {icons.map(([label, glyph, fn]) => (
           <Icon key={label} {...{ label, glyph }} onClick={fn} />
         ))}
       </div>
@@ -164,8 +165,12 @@ function Source({
             <Plus />
             {found ? "New query" : "Reconnect"}
           </button>
-          {actions.map(([label, Glyph, fn]) => (
-            <button key={label} onClick={act(fn)}>
+          {[...quick, removal].map(([label, Glyph, fn]) => (
+            <button
+              key={label}
+              className={label === removal[0] ? "danger" : undefined}
+              onClick={act(fn)}
+            >
               <Glyph />
               {label}
             </button>
@@ -397,7 +402,11 @@ export const Sidebar = memo(function Sidebar({
             }}
           />
         ))}
-        {!matches.length && <p>No matching connections</p>}
+        {!matches.length && (
+          <p>
+            {profiles.length ? "No matching connections" : "No connections yet"}
+          </p>
+        )}
       </div>
       {search !== null && (
         <div className="search-scope">Browsing {profile.name}</div>

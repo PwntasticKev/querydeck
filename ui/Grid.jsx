@@ -21,6 +21,7 @@ import {
   Columns3,
   PenLine,
   Plus,
+  ListChecks,
 } from "lucide-react";
 import { call } from "./ipc";
 import { Icon } from "./shared";
@@ -38,6 +39,8 @@ import {
   keysEditable,
   isBinary,
 } from "./rows.mjs";
+import { noRows, pickRow, allRows, pickedRows } from "./rowSelection.mjs";
+import { useStableHandlers } from "./stable";
 import { pageSize } from "./tableTools.mjs";
 import { PageNumber } from "./PageNumber";
 import { useCellTools, CopyRows } from "./CellTools";
@@ -50,22 +53,23 @@ function typeIcon(name, rows, i, keys) {
   if (/^\d{4}-\d\d-\d\d/.test(v)) return CalendarDays;
   return CaseSensitive;
 }
-function renderCell(index, name, value, edit, keyDown, selectable) {
+// `doubleClick` tabs select on click, so editing needs a second one.
+function renderCell(index, name, value, edit, keyDown, doubleClick) {
   const status =
     name === "status" && ["active", "pending", "inactive"].includes(value);
   return (
     <td
       key={index}
-      tabIndex={edit ? 0 : selectable ? -1 : undefined}
+      tabIndex={edit ? 0 : -1}
       data-editable={edit ? "" : undefined}
       title={
         edit
-          ? (selectable ? "Double-click to edit · " : "Click to edit · ") +
+          ? (doubleClick ? "Double-click to edit · " : "Click to edit · ") +
             (value ?? "null")
           : (value ?? "null")
       }
-      onClick={selectable ? undefined : edit}
-      onDoubleClick={selectable ? edit : undefined}
+      onClick={doubleClick ? undefined : edit}
+      onDoubleClick={doubleClick ? edit : undefined}
       onKeyDown={edit ? keyDown : undefined}
     >
       {value === null ? (
@@ -93,12 +97,15 @@ const Row = React.memo(function Row({
   rename,
   select,
   selected,
+  doubleClick,
 }) {
   const pairs = keyPairs(row, columns, keys);
   const keysOk = editable && keysEditable(pairs);
   const editing = editor?.draft.column;
   // Share handlers across cells. The first column contains the row number.
   function edit(event) {
+    // A modified click extends the row selection instead.
+    if (event.shiftKey || event.metaKey || event.ctrlKey) return;
     const cell = event.currentTarget;
     const index = cell.cellIndex - 1;
     begin(cell, row, columns[index], row[index], pairs);
@@ -112,16 +119,29 @@ const Row = React.memo(function Row({
   return (
     <tr
       aria-selected={select ? selected : undefined}
+      onMouseDown={
+        select
+          ? (e) => {
+              // Extending rows must not select the text between them.
+              if (e.shiftKey && !e.target.closest(".editing"))
+                e.preventDefault();
+            }
+          : undefined
+      }
       onClick={
         select
           ? (e) => {
+              const cell = e.target.closest("td");
+              const extend = e.shiftKey || e.metaKey || e.ctrlKey;
               if (
-                !e.target.closest(".editing") &&
-                window.getSelection()?.isCollapsed !== false
-              ) {
-                e.target.closest("td")?.focus({ preventScroll: true });
-                select(row);
-              }
+                !cell ||
+                cell.matches(".editing") ||
+                (!extend && window.getSelection()?.isCollapsed === false) ||
+                (!extend && !doubleClick && cell.matches("[data-editable]"))
+              )
+                return;
+              cell.focus({ preventScroll: true });
+              select(row, e);
             }
           : undefined
       }
@@ -131,12 +151,12 @@ const Row = React.memo(function Row({
           role="button"
           tabIndex={0}
           className="row-number"
-          title="Select row · Right-click for actions"
+          title="Select row · Shift-click for a range · Right-click for actions"
           aria-label={"Select row " + number}
           onKeyDown={(e) => {
             if ((e.key === "Enter" || e.key === " ") && !e.repeat) {
               e.preventDefault();
-              select(row);
+              select(row, e);
             }
           }}
         >
@@ -156,7 +176,7 @@ const Row = React.memo(function Row({
           value,
           canEdit ? edit : null,
           keyDown,
-          select,
+          doubleClick,
         );
       })}
       {alter && (
@@ -276,11 +296,32 @@ function Results({
   // Only a verified source names a table for SQL INSERT copies.
   const copyTarget =
     tab.kind === "table" || tab.source ? grid?.target : undefined;
-  const [selected, select] = useState(null);
-  useLayoutEffect(() => select(null), [grid, schema, filter]);
+  const [selection, setSelection] = useState(noRows);
+  useLayoutEffect(() => setSelection(noRows), [grid, schema, filter]);
+  const picked = useMemo(
+    () => pickedRows(selection, visible),
+    [selection, visible],
+  );
+  // Stable, so picking a row re-renders only the rows that changed.
+  const { select } = useStableHandlers({
+    select(row, e) {
+      setSelection((prev) =>
+        pickRow(prev, visible, row, {
+          range: e?.shiftKey,
+          toggle: e?.metaKey || e?.ctrlKey,
+        }),
+      );
+    },
+  });
+  const clear = () => setSelection(noRows);
+  const selectAll = () => setSelection(allRows(visible));
+  const everyRow = picked.length > 0 && picked.length === visible.length;
   const cells = useCellTools({
-    select: fullTable ? select : null,
-    selected,
+    table: fullTable,
+    select,
+    selectAll,
+    clear,
+    picked,
     change: fullTable && keys.length && !editor.draft ? setAction : null,
     rows: displayed,
     columns,
@@ -439,7 +480,8 @@ function Results({
           {!schema && (
             <CopyRows
               columns={columns}
-              rows={visible}
+              rows={picked.length ? picked : visible}
+              selected={picked.length > 0}
               engine={engine}
               target={copyTarget}
               copy={cells.copy}
@@ -531,10 +573,34 @@ function Results({
           <p>Statement completed · {affected} rows affected</p>
         ) : (
           <>
-            <table>
+            <table
+              onCopy={schema ? undefined : cells.onCopy}
+              onPaste={fullTable ? cells.onPaste : undefined}
+              onKeyDown={schema ? undefined : cells.onKeyDown}
+            >
               <thead>
                 <tr>
-                  <th></th>
+                  {schema || !visible.length ? (
+                    <th></th>
+                  ) : (
+                    <th className="select-rows">
+                      <button
+                        aria-label="Select all rows"
+                        aria-pressed={everyRow}
+                        title={everyRow ? "Clear selection" : "Select all rows"}
+                        disabled={!!busy}
+                        onClick={(e) => {
+                          // WebKit does not focus a clicked button. Copy
+                          // needs focus inside the grid.
+                          e.currentTarget.focus();
+                          if (everyRow) clear();
+                          else selectAll();
+                        }}
+                      >
+                        <ListChecks size={15} />
+                      </button>
+                    </th>
+                  )}
                   {columns.map((name, i) => {
                     const Glyph = glyphs[i];
                     return (
@@ -574,9 +640,6 @@ function Results({
               {/* Keep the old page inert during a load without rebuilding each cell. */}
               <tbody
                 inert={!!busy}
-                onCopy={fullTable ? cells.onCopy : undefined}
-                onPaste={fullTable ? cells.onPaste : undefined}
-                onKeyDown={fullTable ? cells.onKeyDown : undefined}
                 onContextMenu={schema ? undefined : cells.onContextMenu}
               >
                 {displayed.map((row, index) => (
@@ -591,8 +654,9 @@ function Results({
                     begin={editor.begin}
                     editor={editor.draft?.row === row ? editor : null}
                     rename={setColumn}
-                    select={fullTable ? select : null}
-                    selected={selected === row}
+                    select={schema ? null : select}
+                    selected={selection.rows.has(row)}
+                    doubleClick={fullTable}
                   />
                 ))}
                 {alter && (
@@ -630,6 +694,9 @@ function Results({
           {visible.length}{" "}
           {schema ? "columns" : visible.length === 1 ? "row" : "rows"}
           {!table && truncated ? " · limit reached" : ""}
+          {picked.length
+            ? " · " + picked.length.toLocaleString() + " selected"
+            : ""}
         </span>
         {!table && visible.length > pageSize && (
           <>

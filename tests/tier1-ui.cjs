@@ -40,7 +40,8 @@ async function launch(browser, options) {
   await page.exposeFunction("bridge", (raw) => {
     const message = JSON.parse(raw);
     operations.push(message.op);
-    if (["open", "test"].includes(message.op))
+    const memory = message.op === "open" && message.url === ":memory:";
+    if (["open", "test"].includes(message.op) && !memory)
       return page.evaluate(
         (id) => window.receive({ id, error: "Blocked in this test" }),
         message.id,
@@ -174,6 +175,134 @@ async function copying(page) {
   console.log("Grid copy and value viewer passed");
 }
 
+async function rowSelection(page) {
+  const { btn, runSql, snap } = helpers(page);
+  const copies = () => page.evaluate(() => window.copied);
+  const last = async () => (await copies()).at(-1);
+  const chosen = page.locator('tbody tr[aria-selected="true"]');
+  // An alias keeps the result read only, like a join or a keyless table.
+  await runSql(
+    "select id as n, name from customers order by id limit 5",
+    false,
+  );
+  const cell = page
+    .locator("tbody td")
+    .getByText("Olivia Bennett", { exact: true });
+  await cell.click();
+  assert.equal(await chosen.count(), 1);
+  await page.keyboard.press(mod + "+c");
+  await page.getByRole("status").getByText("Copied 1 row").waitFor();
+  assert.equal(await last(), "n\tname\n1\tOlivia Bennett");
+
+  await btn("Select row 3").click({ modifiers: ["Shift"] });
+  assert.equal(await chosen.count(), 3);
+  assert.ok(await page.evaluate(() => getSelection().isCollapsed));
+  await page.getByText(/3 selected/).waitFor();
+  await btn("Select row 2").click({ modifiers: [mod] });
+  assert.equal(await chosen.count(), 2);
+  await page.keyboard.press(mod + "+c");
+  await page.getByRole("status").getByText("Copied 2 rows").waitFor();
+  assert.deepEqual(
+    (await last()).split("\n").map((line) => line.split("\t")[0]),
+    ["n", "1", "3"],
+  );
+  await snap("rows-selected-light");
+  await btn("Select row 3").click({ button: "right" });
+  await btn("Copy 2 rows as JSON").click();
+  assert.equal(JSON.parse(await last()).length, 2);
+  await btn("Copy rows").click();
+  await page.getByText("Copy 2 rows (selected)").waitFor();
+  await page.keyboard.press("Escape");
+
+  // Select all covers every loaded row, not only the page on screen.
+  await runSql("select id as n from orders order by id limit 130", false);
+  await btn("Select row 1").click();
+  await page.keyboard.press(mod + "+a");
+  await page.keyboard.press(mod + "+c");
+  await page.getByRole("status").getByText("Copied 130 rows").waitFor();
+  assert.equal((await last()).split("\n").length, 131);
+  await page.keyboard.press("Escape");
+  assert.equal(await chosen.count(), 0);
+  await btn("Select all rows").click();
+  await page.getByText(/130 selected/).waitFor();
+  await btn("Select all rows").click();
+  assert.equal(await chosen.count(), 0);
+
+  // Editable results still open the editor on a plain click.
+  await runSql("select id, name from customers order by id limit 3", false);
+  await cell.click();
+  await page.locator(".cell-input").waitFor();
+  const before = (await copies()).length;
+  await page.keyboard.press(mod + "+a");
+  await page.keyboard.press(mod + "+c");
+  assert.equal((await copies()).length, before);
+  await page.keyboard.press("Escape");
+  await page.locator(".cell-input").waitFor({ state: "detached" });
+  await btn("Select row 2").click();
+  assert.equal(await page.locator(".cell-input").count(), 0);
+  assert.equal(await chosen.count(), 1);
+  console.log("Row selection and copy passed");
+}
+
+async function removal(browser, suffix, options) {
+  const { page, errors, operations } = await launch(browser, options);
+  const { btn, snap } = helpers(page);
+  const narrow = suffix === "mobile";
+  const sidebar = async () => {
+    if (narrow && (await btn("Show sidebar").count()))
+      await btn("Show sidebar").click();
+  };
+  const source = (name) => page.locator(".source").getByLabel(name).first();
+  await sidebar();
+  await btn("New connection").first().click();
+  if (narrow) await page.getByLabel("Database engine").selectOption("SQLite");
+  else await page.locator("dialog").getByLabel("SQLite").click();
+  await btn("In memory").click();
+  await page.getByLabel("Connection name").fill("Scratch");
+  await btn("Connect").click();
+  await page.locator("dialog").waitFor({ state: "detached" });
+
+  // A live saved connection goes in one step and stays gone.
+  await sidebar();
+  await source("Scratch").click({ button: "right" });
+  await btn("Remove connection").click();
+  await btn("Remove").click();
+  await source("Scratch").waitFor({ state: "detached" });
+  assert.equal(operations.at(-1), "close");
+  assert.deepEqual(
+    await page.evaluate(() => JSON.parse(localStorage.getItem("profiles"))),
+    [],
+  );
+
+  await sidebar();
+  await source("Storefront").click({ button: "right" });
+  await btn("Remove connection").waitFor();
+  await snap("connection-menu-" + suffix);
+  await btn("Remove connection").click();
+  await btn("Remove").waitFor();
+  await snap("connection-remove-" + suffix);
+  await btn("Cancel").click();
+  assert.equal(await source("Storefront").count(), 1);
+  await sidebar();
+  await source("Storefront").click({ button: "right" });
+  await btn("Remove connection").click();
+  await btn("Remove").click();
+  await page.locator(".source").first().waitFor({ state: "detached" });
+  await snap("connection-empty-" + suffix);
+
+  // The choice survives a restart, which must not reopen the sample.
+  operations.length = 0;
+  await page.reload();
+  await btn("Open sample database").waitFor();
+  assert.ok(!operations.includes("sample"));
+  await btn("Open sample database").click();
+  await page.getByText("Olivia Bennett", { exact: true }).waitFor();
+  await page.reload();
+  await page.getByText("Olivia Bennett", { exact: true }).waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
 async function structure(page) {
   const { btn, snap } = helpers(page);
   await page.locator('aside [title="order_items"]').click({ button: "right" });
@@ -223,6 +352,11 @@ async function gallery(page, suffix) {
   await btn("View value").waitFor();
   await snap("cell-menu-" + suffix);
   await page.keyboard.press("Escape");
+  await btn("Select row 1").click();
+  await btn("Select row 3").click({ modifiers: ["Shift"] });
+  await page.keyboard.press(mod + "+c");
+  await page.getByRole("status").getByText("Copied 3 rows").waitFor();
+  await snap("rows-selected-" + suffix);
   await runSql(
     `select '{"customer":{"id":1,"tags":["vip",null]}}' as payload`,
     false,
@@ -266,6 +400,7 @@ async function main() {
     if (video) page.setDefaultTimeout(20000);
     await transactions(page);
     await copying(page);
+    await rowSelection(page);
     await structure(page);
     assert.deepEqual(errors, []);
     await page.close();
@@ -280,7 +415,13 @@ async function main() {
       await gallery(run.page, suffix);
       assert.deepEqual(run.errors, []);
       await run.page.close();
+      await removal(browser, suffix, options);
     }
+    await removal(browser, "light", {
+      viewport: { width: 1380, height: 860 },
+      colorScheme: "light",
+    });
+    console.log("Removing connections passed");
     console.log("Dark and 390px captures passed");
   } finally {
     await browser.close();
