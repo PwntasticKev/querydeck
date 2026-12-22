@@ -33,6 +33,9 @@ import {
   Inbox,
   SearchX,
   FilterX,
+  CircleAlert,
+  Copy,
+  TextCursorInput,
   ArrowLeftToLine,
   EyeOff,
 } from "lucide-react";
@@ -69,6 +72,8 @@ import { useCellDrag } from "./cellDrag";
 import { HeaderMenu } from "./HeaderMenu";
 import { Tally } from "./Tally";
 import { useStableHandlers } from "./stable";
+import { EditorView } from "@codemirror/view";
+import { errorSpot } from "./errorSpot.mjs";
 import { pageSize } from "./tableTools.mjs";
 import { PageNumber } from "./PageNumber";
 import { useCellTools, CopyRows } from "./CellTools";
@@ -288,6 +293,45 @@ const Row = React.memo(function Row({
     </tr>
   );
 });
+// What failed, the database's own message, and the way back to the SQL:
+// copy it, or select the part the message points at in the editor.
+function QueryError({ message, title, sql, copy }) {
+  const spot = errorSpot(message, sql);
+  function show() {
+    const node = document.querySelector(".editor .cm-editor");
+    const editor = node && EditorView.findFromDOM(node);
+    if (!editor || editor.state.doc.toString() !== sql) return;
+    editor.dispatch({
+      selection: { anchor: spot.from, head: spot.to },
+      effects: EditorView.scrollIntoView(spot.from, { y: "center" }),
+    });
+    editor.focus();
+  }
+  return (
+    <div className="error query-error" role="alert">
+      <header>
+        <CircleAlert size={16} aria-hidden="true" />
+        <strong>{title}</strong>
+        <div className="spacer" />
+        {spot && (
+          <button
+            onClick={show}
+            title={"Select " + spot.token + " in the editor"}
+          >
+            <TextCursorInput size={14} />
+            Show in editor
+          </button>
+        )}
+        <button onClick={() => copy(message, "error")}>
+          <Copy size={14} />
+          Copy error
+        </button>
+      </header>
+      <pre>{message}</pre>
+    </div>
+  );
+}
+
 function Results({
   tab,
   load,
@@ -974,9 +1018,12 @@ function Results({
       )}
       <div className="scroll" ref={scroll}>
         {tab.error ? (
-          <div className="error" role="alert">
-            {tab.error}
-          </div>
+          <QueryError
+            message={tab.error}
+            title={table ? "Could not load " + table : "Query failed"}
+            sql={table ? null : tab.sql}
+            copy={cells.copy}
+          />
         ) : !grid ? (
           busy ? (
             <EmptyState
@@ -1282,13 +1329,17 @@ function Results({
       </div>
       <footer>
         <span>
-          {grid && !columns.length && !schema
-            ? affected.toLocaleString() +
-              (affected === 1 ? " row" : " rows") +
-              " affected"
-            : visible.length +
-              " " +
-              (schema ? "columns" : visible.length === 1 ? "row" : "rows")}
+          {tab.error && !grid
+            ? table
+              ? "Not loaded"
+              : "Failed"
+            : grid && !columns.length && !schema
+              ? affected.toLocaleString() +
+                (affected === 1 ? " row" : " rows") +
+                " affected"
+              : visible.length +
+                " " +
+                (schema ? "columns" : visible.length === 1 ? "row" : "rows")}
           {!table && truncated ? " · limit reached" : ""}
           {picked.length
             ? " · " + picked.length.toLocaleString() + " selected"
