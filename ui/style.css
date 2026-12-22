@@ -866,3 +866,39 @@ dialog p {
   border-color: rgb(255 255 255 / 35%);
   color: inherit;
 }
+.query-error {
+  margin: 14px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--bad) 35%, var(--line));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bad) 5%, transparent);
+  overflow: hidden;
+}
+.query-error header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--bad) 20%, var(--line));
+}
+.query-error strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.query-error header button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  color: var(--text);
+}
+.query-error pre {
+  margin: 0;
+  padding: 12px;
+  color: var(--bad);
+  font: 12.5px/1.55 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}

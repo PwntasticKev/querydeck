@@ -1,5 +1,10 @@
-import React, { useCallback, useLayoutEffect, useState } from "react";
-import { Check, X } from "lucide-react";
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useState,
+} from "react";
+import { Check, X, Undo2 } from "lucide-react";
 import { call } from "./ipc";
 
 function focusCell(node, step = 0) {
@@ -18,6 +23,13 @@ function isDirty(draft) {
 
 export function useCellEditor({ tab, load, patchResult }) {
   const [draft, set] = useState(null);
+  // The last edit Escape threw away, kept briefly so it can be restored.
+  const [discarded, setDiscarded] = useState(null);
+  useEffect(() => {
+    if (!discarded) return;
+    const timer = setTimeout(() => setDiscarded(null), 8000);
+    return () => clearTimeout(timer);
+  }, [discarded]);
   const value = draft ? draftValue(draft) : undefined;
   const dirty = !!draft && isDirty(draft);
   const update = (change) =>
@@ -25,6 +37,7 @@ export function useCellEditor({ tab, load, patchResult }) {
   // Stable across renders so memoized grid rows skip work while typing.
   // Reads the latest draft through the updater instead of a closure.
   const begin = useCallback((node, row, column, old, keys) => {
+    setDiscarded(null);
     const body = node.closest("tbody");
     const position = Array.from(
       body.querySelectorAll("[data-editable]"),
@@ -45,8 +58,14 @@ export function useCellEditor({ tab, load, patchResult }) {
   }, []);
   function cancel(step = 0) {
     if (!draft || draft.busy) return;
+    if (isDirty(draft)) setDiscarded({ ...draft, error: "" });
     set(null);
     requestAnimationFrame(() => focusCell(draft.node, step));
+  }
+  function restore() {
+    if (!discarded || draft) return;
+    set(discarded);
+    setDiscarded(null);
   }
   useLayoutEffect(() => {
     if (!draft) return;
@@ -119,7 +138,7 @@ export function useCellEditor({ tab, load, patchResult }) {
       update({ busy: false, error: e.message });
     }
   }
-  return { draft, begin, save, cancel, update, dirty };
+  return { draft, begin, save, cancel, update, dirty, discarded, restore };
 }
 
 function selectText(el) {
@@ -160,6 +179,21 @@ export function Inline({ editor }) {
     </td>
   );
 }
+// Offers the edit Escape just discarded back, while its row is still shown.
+export function Discarded({ editor, rows }) {
+  const d = editor.discarded;
+  if (!d || editor.draft || !rows.includes(d.row)) return null;
+  return (
+    <div className="copy-notice discarded" role="status">
+      Discarded the edit to {d.column}
+      <button onClick={editor.restore}>
+        <Undo2 size={14} />
+        Restore
+      </button>
+    </div>
+  );
+}
+
 export function EditTools({ editor, connection, grid }) {
   const { draft: d, dirty, update, save, cancel } = editor;
   const label = [

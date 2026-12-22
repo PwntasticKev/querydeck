@@ -33,6 +33,11 @@ import {
   Inbox,
   SearchX,
   FilterX,
+  CircleAlert,
+  Copy,
+  TextCursorInput,
+  Pencil,
+  SquareCode,
   ArrowLeftToLine,
   EyeOff,
 } from "lucide-react";
@@ -45,7 +50,7 @@ import { RowChange } from "./RowChange";
 import { TableView, viewLabel } from "./TableView";
 import { ExportTable } from "./ExportTable";
 import { Column, EditTable } from "./Column";
-import { Inline, EditTools, useCellEditor } from "./Inline";
+import { Inline, EditTools, Discarded, useCellEditor } from "./Inline";
 import {
   filterRows,
   sortRows,
@@ -69,6 +74,10 @@ import { useCellDrag } from "./cellDrag";
 import { HeaderMenu } from "./HeaderMenu";
 import { Tally } from "./Tally";
 import { useStableHandlers } from "./stable";
+import { EditorView } from "@codemirror/view";
+import { errorSpot } from "./errorSpot.mjs";
+import { ContextMenu, menuPosition } from "./ContextMenu";
+import { sqlName } from "./copyFormats.mjs";
 import { pageSize } from "./tableTools.mjs";
 import { PageNumber } from "./PageNumber";
 import { useCellTools, CopyRows } from "./CellTools";
@@ -288,6 +297,116 @@ const Row = React.memo(function Row({
     </tr>
   );
 });
+// What failed, the database's own message, and the way back to the SQL:
+// copy it, or select the part the message points at in the editor.
+function QueryError({ message, title, sql, copy }) {
+  const spot = errorSpot(message, sql);
+  function show() {
+    const node = document.querySelector(".editor .cm-editor");
+    const editor = node && EditorView.findFromDOM(node);
+    if (!editor || editor.state.doc.toString() !== sql) return;
+    editor.dispatch({
+      selection: { anchor: spot.from, head: spot.to },
+      effects: EditorView.scrollIntoView(spot.from, { y: "center" }),
+    });
+    editor.focus();
+  }
+  return (
+    <div className="error query-error" role="alert">
+      <header>
+        <CircleAlert size={16} aria-hidden="true" />
+        <strong>{title}</strong>
+        <div className="spacer" />
+        {spot && (
+          <button
+            onClick={show}
+            title={"Select " + spot.token + " in the editor"}
+          >
+            <TextCursorInput size={14} />
+            Show in editor
+          </button>
+        )}
+        <button onClick={() => copy(message, "error")}>
+          <Copy size={14} />
+          Copy error
+        </button>
+      </header>
+      <pre>{message}</pre>
+    </div>
+  );
+}
+
+// Copy a column's name, type or definition from the Structure view, or
+// rename it when the table can be altered.
+function FieldMenu({
+  row: [name, type],
+  rows,
+  x,
+  y,
+  engine,
+  copy,
+  rename,
+  close,
+}) {
+  const definition = ([n, t]) => sqlName(n, engine) + (t ? " " + t : "");
+  const act = (fn) => () => {
+    close();
+    fn();
+  };
+  return (
+    <ContextMenu
+      target={{ x, y }}
+      name={name}
+      className="cell-menu"
+      close={close}
+    >
+      <small title={name}>{name}</small>
+      <button onClick={act(() => copy(name, "column name"))}>
+        <Copy />
+        Copy column name
+      </button>
+      <button disabled={!type} onClick={act(() => copy(type, "type"))}>
+        <CaseSensitive />
+        Copy type
+      </button>
+      <button onClick={act(() => copy(definition([name, type]), "definition"))}>
+        <SquareCode />
+        Copy as definition
+      </button>
+      <hr />
+      <button
+        onClick={act(() =>
+          copy(
+            rows.map((r) => sqlName(r[0], engine)).join(", "),
+            rows.length + " column names",
+          ),
+        )}
+      >
+        <Columns3 />
+        Copy all column names
+      </button>
+      <button
+        title="One per line, ready for a CREATE TABLE"
+        onClick={act(() =>
+          copy(rows.map(definition).join(",\n"), rows.length + " definitions"),
+        )}
+      >
+        <ListChecks />
+        Copy all definitions
+      </button>
+      {rename && (
+        <>
+          <hr />
+          <button onClick={act(rename)}>
+            <Pencil />
+            Rename column…
+          </button>
+        </>
+      )}
+    </ContextMenu>
+  );
+}
+
 function Results({
   tab,
   load,
@@ -738,6 +857,15 @@ function Results({
         ?.select();
   }
   const [header, setHeader] = useState(null);
+  // One selected row reads as its row number, so it is easy to find again.
+  function pickedLabel() {
+    const i = picked.length === 1 ? displayed.indexOf(picked[0]) : -1;
+    return i < 0
+      ? picked.length.toLocaleString() + " selected"
+      : "row " + (start + i + 1 + offset).toLocaleString() + " selected";
+  }
+  // Right-click menu on a Structure row: [name, type, primary key].
+  const [field, setField] = useState(null);
   const rangeBox = range && bounds(range);
   async function exportFile() {
     const csv = [columns, ...visible]
@@ -974,9 +1102,12 @@ function Results({
       )}
       <div className="scroll" ref={scroll}>
         {tab.error ? (
-          <div className="error" role="alert">
-            {tab.error}
-          </div>
+          <QueryError
+            message={tab.error}
+            title={table ? "Could not load " + table : "Query failed"}
+            sql={table ? null : tab.sql}
+            copy={cells.copy}
+          />
         ) : !grid ? (
           busy ? (
             <EmptyState
@@ -1153,7 +1284,32 @@ function Results({
               {/* Keep the old page inert during a load without rebuilding each cell. */}
               <tbody
                 inert={!!busy}
-                onContextMenu={schema ? undefined : cells.onContextMenu}
+                onContextMenu={
+                  schema
+                    ? (e) => {
+                        const tr = e.target.closest("tbody tr");
+                        const row = displayed[tr?.sectionRowIndex];
+                        if (row) setField({ row, ...menuPosition(e) });
+                      }
+                    : cells.onContextMenu
+                }
+                onKeyDown={
+                  schema
+                    ? (e) => {
+                        if (
+                          e.key !== "ContextMenu" &&
+                          !(e.shiftKey && e.key === "F10")
+                        )
+                          return;
+                        const tr = e.target.closest("tbody tr");
+                        const row = displayed[tr?.sectionRowIndex];
+                        if (!row) return;
+                        e.preventDefault();
+                        const r = e.target.getBoundingClientRect();
+                        setField({ row, x: r.left, y: r.bottom });
+                      }
+                    : undefined
+                }
                 onMouseDown={schema ? undefined : drag.onMouseDown}
                 onClickCapture={schema ? undefined : drag.onClickCapture}
                 onDoubleClick={schema ? undefined : cells.onDoubleClick}
@@ -1282,17 +1438,19 @@ function Results({
       </div>
       <footer>
         <span>
-          {grid && !columns.length && !schema
-            ? affected.toLocaleString() +
-              (affected === 1 ? " row" : " rows") +
-              " affected"
-            : visible.length +
-              " " +
-              (schema ? "columns" : visible.length === 1 ? "row" : "rows")}
+          {tab.error && !grid
+            ? table
+              ? "Not loaded"
+              : "Failed"
+            : grid && !columns.length && !schema
+              ? affected.toLocaleString() +
+                (affected === 1 ? " row" : " rows") +
+                " affected"
+              : visible.length +
+                " " +
+                (schema ? "columns" : visible.length === 1 ? "row" : "rows")}
           {!table && truncated ? " · limit reached" : ""}
-          {picked.length
-            ? " · " + picked.length.toLocaleString() + " selected"
-            : ""}
+          {picked.length ? " · " + pickedLabel() : ""}
           {cellsPicked > 1 ? " · " + blockSize(range, cellsPicked) : ""}
         </span>
         {tally && <Tally tally={tally} copy={cells.copy} />}
@@ -1376,6 +1534,17 @@ function Results({
         <span className="engine wide">{engine}</span>
       </footer>
       {cells.element}
+      <Discarded editor={editor} rows={displayed} />
+      {field && (
+        <FieldMenu
+          {...field}
+          rows={displayed}
+          engine={engine}
+          copy={cells.copy}
+          rename={alter ? () => setColumn({ from: field.row[0] }) : null}
+          close={() => setField(null)}
+        />
+      )}
       {header && (
         <HeaderMenu
           {...header}

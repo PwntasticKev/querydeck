@@ -438,7 +438,13 @@ export function useCellTools({
           position={{ row: viewing.r + 1, of: rows.length }}
           step={(d) => {
             const r = viewing.r + d;
-            if (rows[r]) view({ ...viewing, r });
+            if (!rows[r]) return;
+            view({ ...viewing, r });
+            // Keep the grid on the row being read.
+            select?.(rows[r]);
+            document
+              .querySelector(".grid tbody")
+              ?.rows[r]?.scrollIntoView({ block: "nearest" });
           }}
           copy={copy}
           close={() => view(null)}

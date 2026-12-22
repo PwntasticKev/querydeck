@@ -75,3 +75,16 @@ dialog:has(.value-viewer) {
 .tab-actions.cell-menu button[aria-pressed="true"] {
   color: var(--blue);
 }
+.copy-notice.discarded {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 4px 4px 12px;
+}
+.copy-notice.discarded button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+}
