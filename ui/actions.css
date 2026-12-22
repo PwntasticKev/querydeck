@@ -227,3 +227,20 @@ body.resizing-column * {
   cursor: col-resize !important;
   user-select: none;
 }
+.grid tbody td.num {
+  text-align: right;
+}
+.grid thead th.num > button {
+  justify-content: flex-end;
+}
+.more-lines {
+  margin-left: 8px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--hover);
+  color: var(--sub);
+  font-size: 11px;
+}
+.grid td {
+  tab-size: 2;
+}

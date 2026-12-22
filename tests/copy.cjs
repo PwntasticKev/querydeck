@@ -122,3 +122,17 @@ test("sqlName quotes only names that need it", async () => {
   assert.equal(sqlName("UserId", "SQLite"), '"UserId"');
   assert.equal(sqlName("my table", "MySQL"), "`my table`");
 });
+
+test("conditions use =, IN and IS NULL as the values need", async () => {
+  const { toCondition } = await import("../ui/copyFormats.mjs");
+  assert.equal(toCondition("email", ["a@b.c"], "SQLite"), "email = 'a@b.c'");
+  assert.equal(
+    toCondition("status", ["active", "pending", "active"], "PostgreSQL"),
+    "status IN ('active', 'pending')",
+  );
+  assert.equal(toCondition("note", [null], "MySQL"), "note IS NULL");
+  assert.equal(
+    toCondition("Order", ["1", null], "MySQL"),
+    "(`Order` = '1' OR `Order` IS NULL)",
+  );
+});

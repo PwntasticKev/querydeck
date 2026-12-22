@@ -67,6 +67,7 @@ import { useCellTools, CopyRows } from "./CellTools";
 import { StructureDetails } from "./StructureDetails";
 const none = [];
 const MIN_WIDTH = 48;
+const numberLike = /^-?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
 const MAX_FIT = 900;
 // Hidden columns and dragged widths, as rules scoped to one grid. Cells
 // keep their DOM position, so cellIndex math stays the same.
@@ -100,13 +101,22 @@ function typeIcon(name, rows, i, keys) {
   return CaseSensitive;
 }
 // `doubleClick` tabs select on click, so editing needs a second one.
-function renderCell(index, name, value, edit, keyDown, doubleClick, range) {
+function renderCell(
+  index,
+  name,
+  value,
+  edit,
+  keyDown,
+  doubleClick,
+  range,
+  num,
+) {
   const status =
     name === "status" && ["active", "pending", "inactive"].includes(value);
   return (
     <td
       key={index}
-      className={range}
+      className={num ? (range ? range + " num" : "num") : range}
       tabIndex={edit ? 0 : -1}
       data-editable={edit ? "" : undefined}
       title={
@@ -127,9 +137,24 @@ function renderCell(index, name, value, edit, keyDown, doubleClick, range) {
           {value}
         </span>
       ) : (
-        value
+        oneLine(value)
       )}
     </td>
+  );
+}
+// Rows stay one line high. A multi-line value shows its first line and how
+// many more there are; the tooltip and the value viewer have all of it.
+function oneLine(value) {
+  const at = value.search(/\r?\n/);
+  if (at < 0) return value;
+  const more = value.slice(at).split(/\r?\n/).length - 1;
+  return (
+    <>
+      {value.slice(0, at)}
+      <span className="more-lines">
+        +{more} {more === 1 ? "line" : "lines"}
+      </span>
+    </>
   );
 }
 const Row = React.memo(function Row({
@@ -145,6 +170,7 @@ const Row = React.memo(function Row({
   select,
   selected,
   doubleClick,
+  numeric = none,
   spanLeft = -1,
   spanRight = -2,
   spanTop,
@@ -237,6 +263,7 @@ const Row = React.memo(function Row({
           keyDown,
           doubleClick,
           range,
+          numeric[i],
         );
       })}
       {alter && (
@@ -368,6 +395,30 @@ function Results({
   const glyphs = useMemo(
     () => columns.map((name, i) => typeIcon(name, rows, i, keys)),
     [columns, rows, keys],
+  );
+  // Numbers line up on the right. Known column types decide; otherwise
+  // every non-null value loaded must look like a number.
+  const numeric = useMemo(
+    () =>
+      schema
+        ? none
+        : columns.map((name, i) => {
+            const type = fields.find((f) => f[0] === name)?.[1];
+            if (type)
+              return (
+                /int|real|num|dec|float|double|money|serial/i.test(type) &&
+                !/point|interval|\[\]/i.test(type)
+              );
+            let seen = false;
+            for (const row of rows) {
+              const v = row[i];
+              if (v === null) continue;
+              if (!numberLike.test(v)) return false;
+              seen = true;
+            }
+            return seen;
+          }),
+    [columns, rows, fields, schema],
   );
   const hidden = useMemo(
     () =>
@@ -567,6 +618,9 @@ function Results({
     hidden,
     clearRange: () => setCells(null),
     search: () => openFilter(),
+    filterTo: schema ? null : filterTo,
+    // Only the table view can match exactly and match null.
+    exactFilter: !!table,
     change: fullTable && keys.length && !editor.draft ? setAction : null,
     rows: displayed,
     columns,
@@ -575,6 +629,25 @@ function Results({
     error,
   });
   const alter = schema && tab.kind === "table" && grid && !busy;
+  // Narrow to rows holding a value. Tables filter in the database through
+  // the table view, so every page is searched. Results filter loaded rows.
+  async function filterTo(column, value) {
+    if (table) {
+      if (busy) return;
+      const message = await applyView({
+        target: grid.target,
+        filter:
+          value === null
+            ? { column, op: "null", value: "" }
+            : { column, op: "equals", value },
+        sort: tab.browse?.sort,
+      });
+      if (message) error(message);
+      return;
+    }
+    turn(0);
+    find(value ?? "");
+  }
   // Opens the row filter, or focuses and selects it when already open.
   function openFilter() {
     focusFilter.current = true;
@@ -912,9 +985,15 @@ function Results({
                       <th
                         key={i}
                         className={
-                          rangeBox && i >= rangeBox.left && i <= rangeBox.right
-                            ? "in-range"
-                            : undefined
+                          [
+                            rangeBox &&
+                              i >= rangeBox.left &&
+                              i <= rangeBox.right &&
+                              "in-range",
+                            numeric[i] && "num",
+                          ]
+                            .filter(Boolean)
+                            .join(" ") || undefined
                         }
                         onContextMenu={
                           schema
@@ -1017,6 +1096,7 @@ function Results({
                     select={schema ? null : select}
                     selected={selection.rows.has(row)}
                     doubleClick={fullTable}
+                    numeric={numeric}
                   />
                 ))}
                 {alter && (

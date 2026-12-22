@@ -11,13 +11,22 @@ import {
   Brackets,
   FileSpreadsheet,
   Hash,
+  SquareCode,
+  Filter,
 } from "lucide-react";
 import { ContextMenu } from "./ContextMenu";
 import { Icon } from "./shared";
-import { formats, render, parseRow, toTsv } from "./copyFormats.mjs";
+import {
+  formats,
+  render,
+  parseRow,
+  toTsv,
+  toCondition,
+} from "./copyFormats.mjs";
 import { isBinary } from "./rows.mjs";
 import { ValueViewer } from "./ValueViewer";
 import {
+  bounds,
   cellCount,
   inRange,
   rangeTsv,
@@ -72,6 +81,8 @@ export function useCellTools({
   hidden,
   clearRange,
   search,
+  filterTo,
+  exactFilter,
   select,
   selectAll,
   clear,
@@ -184,7 +195,26 @@ export function useCellTools({
       hasCell: index >= 0,
       value: row[index],
       block,
+      blockColumn: block ? blockColumn() : null,
     });
+  }
+  function copyCondition(column, values) {
+    setMenu(null);
+    try {
+      copy(toCondition(column, values, engine), "condition");
+    } catch (err) {
+      error(err.message);
+    }
+  }
+  // A block one column wide can become a condition on that column.
+  function blockColumn() {
+    const b = bounds(range);
+    const shown = [];
+    for (let i = b.left; i <= b.right; i++) if (!hidden?.has(i)) shown.push(i);
+    return shown.length === 1 ? columns[shown[0]] : null;
+  }
+  function blockValues() {
+    return rangeValues(range, rows, hidden).flat();
   }
   function act(kind) {
     setMenu(null);
@@ -256,6 +286,14 @@ export function useCellTools({
                 <Brackets />
                 Copy as IN list
               </button>
+              {menu.blockColumn !== null && (
+                <button
+                  onClick={() => copyCondition(menu.blockColumn, blockValues())}
+                >
+                  <SquareCode />
+                  Copy as WHERE condition
+                </button>
+              )}
               <hr />
             </>
           )}
@@ -280,6 +318,34 @@ export function useCellTools({
                 <Copy />
                 Copy value
               </button>
+              {!menu.block && (
+                <button
+                  disabled={isBinary(menu.value)}
+                  onClick={() => copyCondition(menu.column, [menu.value])}
+                >
+                  <SquareCode />
+                  Copy as WHERE condition
+                </button>
+              )}
+              {!menu.block &&
+                filterTo &&
+                (exactFilter || menu.value !== null) && (
+                  <button
+                    disabled={isBinary(menu.value)}
+                    onClick={() => {
+                      setMenu(null);
+                      filterTo(menu.column, menu.value);
+                    }}
+                  >
+                    <Filter />
+                    {!exactFilter
+                      ? "Filter rows containing this"
+                      : menu.value === null
+                        ? "Show rows where it is null"
+                        : "Filter table to this value"}
+                  </button>
+                )}
+              <hr />
             </>
           )}
           {!menu.block &&

@@ -74,6 +74,24 @@ export function quoteLiteral(value, engine) {
   return "'" + text.replaceAll("'", "''") + "'";
 }
 
+// A WHERE condition matching these values in one column: `=` for one value,
+// IN for several, and IS NULL folded in when a null is among them.
+export function toCondition(column, values, engine) {
+  const name = sqlName(column, engine);
+  const unique = [...new Set(values.filter((v) => v !== null))];
+  if (unique.some(isBinary))
+    throw new Error("Binary values cannot be copied as SQL.");
+  const nulls = values.includes(null);
+  const literal = (v) => quoteLiteral(v, engine);
+  const match = !unique.length
+    ? null
+    : unique.length === 1
+      ? `${name} = ${literal(unique[0])}`
+      : `${name} IN (${unique.map(literal).join(", ")})`;
+  if (!nulls) return match;
+  return match ? `(${match} OR ${name} IS NULL)` : `${name} IS NULL`;
+}
+
 // `target` is already a quoted, qualified name from the server, or empty
 // for results without a verified source table.
 export function toInsert(columns, rows, engine, target) {
