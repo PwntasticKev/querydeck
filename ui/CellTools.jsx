@@ -25,6 +25,7 @@ import {
   toCondition,
 } from "./copyFormats.mjs";
 import { isBinary } from "./rows.mjs";
+import { prettyJson } from "./valueView.mjs";
 import { ValueViewer } from "./ValueViewer";
 import {
   bounds,
@@ -195,6 +196,7 @@ export function useCellTools({
       column: index < 0 ? "Row " + cell.textContent : columns[index],
       hasCell: index >= 0,
       value: row[index],
+      json: index >= 0 ? prettyJson(row[index]) : null,
       block,
       blockColumn: block ? blockColumn() : null,
     });
@@ -319,6 +321,17 @@ export function useCellTools({
                 <Copy />
                 Copy value
               </button>
+              {menu.json && (
+                <button
+                  onClick={() => {
+                    setMenu(null);
+                    copy(menu.json, "formatted JSON");
+                  }}
+                >
+                  <Braces />
+                  Copy as formatted JSON
+                </button>
+              )}
               {!menu.block && (
                 <button
                   disabled={isBinary(menu.value)}
