@@ -47,9 +47,9 @@ function hooks() {
   const account = () => get("tbody tr td:nth-child(3)")?.textContent;
   const done = {
     startup: () => account() === "Olivia Bennett",
-    catalog: () => get('[title="dataset_499"]'),
+    catalog: () => get('[title^="dataset_499 · "]'),
     columns: () => document.querySelectorAll("aside .field").length === 12,
-    refresh: () => get('[title="dataset_499"]') && !get("aside .field"),
+    refresh: () => get('[title^="dataset_499 · "]') && !get("aside .field"),
     point: () => first() === "72345",
     large: () =>
       first() === "100000" &&
@@ -185,7 +185,7 @@ async function trial(browser, root) {
     await page.locator("textarea.cell-input").fill("Updated");
     const save = await click("save", '[aria-label="Save change"]');
     const sort = await click("sort", "th:nth-child(2) button");
-    const browse = await click("browse", 'aside button[title="events"]');
+    const browse = await click("browse", 'aside button[title^="events · "]');
     const pageMs = await click("page", '[title="Next page"]');
     const restore = workspace
       ? await click("restore", ".strip > div:first-child > button")

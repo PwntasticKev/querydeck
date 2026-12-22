@@ -208,10 +208,10 @@ async function main() {
     await btn("Close outline").click();
     const search = page.getByLabel("Find tables");
     await search.fill("CuStOmErS");
-    await page.locator('aside [title="orders"]').waitFor({ state: "detached" });
+    await page.locator('aside [title^="orders · "]').waitFor({ state: "detached" });
     await btn("customers").waitFor();
     await search.fill("");
-    await page.locator('aside [title="orders"]').waitFor();
+    await page.locator('aside [title^="orders · "]').waitFor();
     await page.locator("tbody tr:first-child .state").click();
     assert.equal(await page.getByLabel("Edit status").inputValue(), "active");
     await page.keyboard.press("Escape");
@@ -307,7 +307,7 @@ async function main() {
     await btn("Rename memo").waitFor();
     await snap("structure");
     await btn("Query 1").click();
-    await page.locator('aside [title="customers"]').click();
+    await page.locator('aside [title^="customers · "]').click();
     await btn("Rename memo").waitFor();
     // Reusing the table row must never reuse columns across a schema change.
     const columnsButton = btn("Columns of customers");
@@ -352,7 +352,7 @@ async function main() {
     await snap("column-draft");
     await page.locator(".tabs .current button[aria-label^=Close]").click();
     await btn("Discard draft").click();
-    await page.locator('aside [title="orders"]').click();
+    await page.locator('aside [title^="orders · "]').click();
     await require("./actions.cjs").browse({ page, btn, snap });
     await btn("Go to page").click();
     await page.getByLabel("Page number").fill("9999");
@@ -641,7 +641,7 @@ async function main() {
     await btn("Filter rows").click();
     await page.getByLabel("Filter rows").fill("nonexistent-search");
     await page.getByText("No matching rows").waitFor();
-    await btn("Clear filter").click();
+    await btn("Clear filter").last().click(); // the empty state offers its own button
     assert.equal(await page.locator("tbody tr td").first().innerText(), "1");
     await editor.fill("select * from nowhere");
     await page.keyboard.press(nativeWindows ? "Control+Enter" : "Meta+Enter");
@@ -687,7 +687,7 @@ async function main() {
       .selectOption("Amazon Aurora PostgreSQL");
     await snap("mobile-connect");
     await page.setViewportSize({ width: 1240, height: 800 });
-    await page.evaluate(() => {
+    await page.evaluate((moved) => {
       const saved = JSON.parse(localStorage.getItem("profiles"));
       localStorage.setItem(
         "profiles",
@@ -707,7 +707,7 @@ async function main() {
           { id: "db-moved", engine: "SQLite", name: "Moved file", path: moved },
         ]),
       );
-    });
+    }, moved);
     const before = operations.length;
     await page.reload();
     await name.waitFor();

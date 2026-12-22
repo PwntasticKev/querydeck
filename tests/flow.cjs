@@ -14,11 +14,11 @@ module.exports = async ({ page, btn, snap, operations, mod, editor }) => {
     () => document.activeElement?.ariaLabel === "Find tables",
   );
   await search.fill("order items");
-  await side.locator('[title="order_items"]').waitFor();
+  await side.locator('[title^="order_items · "]').waitFor();
   await page.keyboard.press("Enter");
   await page.locator(".strip .current").getByText("order_items").waitFor();
   await btn("Clear").click();
-  const customers = side.locator('[title="customers"]');
+  const customers = side.locator('[title^="customers · "]');
   await customers.click({ button: "right" });
   await menu.getByText("Open structure").waitFor();
   await snap("flow-menu");

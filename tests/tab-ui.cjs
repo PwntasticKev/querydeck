@@ -88,7 +88,7 @@ module.exports.overflow = async ({ page, btn, snap, operations }) => {
     "categories",
     "suppliers",
   ]) {
-    await page.locator('aside [title="' + table + '"]').click();
+    await page.locator('aside [title^="' + table + ' · "]').click();
     await page.locator("tbody tr").first().waitFor();
   }
   const strip = page.locator(".strip");
@@ -175,7 +175,7 @@ module.exports.overflow = async ({ page, btn, snap, operations }) => {
   await page.keyboard.press("End");
   assert.equal(
     await page.evaluate(() => document.activeElement.innerText),
-    "Close all tabs",
+    "Reopen closed tab",
   );
   await snap("bulk-dark");
   await page.keyboard.press("Escape");

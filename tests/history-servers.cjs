@@ -129,7 +129,7 @@ exports.check = async ({
   await btn("Switch database").click();
   await dialog.getByRole("listitem").filter({ hasText: "strata_test" }).click();
   await active.getByText("strata_test").waitFor();
-  await page.locator('aside [title="events"]').waitFor();
+  await page.locator('aside [title^="events · "]').waitFor();
   await choose("Warehouse");
   await runSql("create schema reports; create table reports.daily (id int)");
   await btn("Run SQL").click();
@@ -155,7 +155,7 @@ exports.check = async ({
   await btn("Switch schema").click();
   await dialog.getByRole("listitem").filter({ hasText: "reports" }).click();
   await active.getByText(/search_path = reports, public/).waitFor();
-  await page.locator('aside [title="daily"]').waitFor();
+  await page.locator('aside [title^="daily · "]').waitFor();
   await snap("schema-switched");
   await btn("Switch schema").click();
   assert.equal(
@@ -163,7 +163,7 @@ exports.check = async ({
     "reports",
   );
   await dialog.getByRole("listitem").filter({ hasText: "public" }).click();
-  await page.locator('aside [title="events"]').waitFor();
+  await page.locator('aside [title^="events · "]').waitFor();
   console.log(
     "Concurrent server history, MySQL USE, PostgreSQL search_path and schema switching passed",
   );

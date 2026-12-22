@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 module.exports = async ({ page, btn, snap, operations }) => {
-  const table = page.locator('aside [title="orders"]');
+  const table = page.locator('aside [title^="orders · "]');
   const menu = page.locator("dialog.relation-menu");
   const show = async () => {
     await table.click({ button: "right" });
@@ -17,7 +17,7 @@ module.exports = async ({ page, btn, snap, operations }) => {
   await page.locator(".relation .lucide-pin").waitFor();
   assert.equal(
     await page.locator(".relation [title]").first().getAttribute("title"),
-    "orders",
+    "orders · Drag into the editor to insert its name",
   );
   await choose("Unpin");
   await choose("Generate Java class");
@@ -45,6 +45,8 @@ module.exports = async ({ page, btn, snap, operations }) => {
         ),
       false,
     );
+    // Some areas now open their own menu; close it before the next check.
+    await page.keyboard.press("Escape");
   }
   await btn("Switch theme").click();
   await show();
@@ -63,7 +65,7 @@ module.exports = async ({ page, btn, snap, operations }) => {
 module.exports.drafts = async ({ page, btn, snap, operations }) => {
   const menu = page.locator("dialog.relation-menu");
   const choose = async (name) => {
-    await page.locator('aside [title="orders"]').click({ button: "right" });
+    await page.locator('aside [title^="orders · "]').click({ button: "right" });
     await menu.getByRole("button", { name, exact: true }).click();
     await menu.waitFor({ state: "detached" });
   };
