@@ -75,7 +75,7 @@ function Problem({ error }) {
 }
 
 // Names a new project, or renames one when `initial` is given.
-export function ProjectName({ initial = "", submit, close }) {
+export function ProjectName({ initial = "", moving, submit, close }) {
   const form = useSubmit((fields) => submit(fields.get("name")), close);
   return (
     <Modal
@@ -98,6 +98,7 @@ export function ProjectName({ initial = "", submit, close }) {
             autoComplete="off"
           />
         </label>
+        {moving && <p className="project-note">{moving} moves into it.</p>}
         <Problem error={form.error} />
         <Footer close={close} label={initial ? "Rename" : "Create"} />
       </form>
@@ -141,8 +142,11 @@ export function ProjectModals({ dialog, close, state, profiles }) {
     return (
       <ProjectName
         initial={dialog.rename}
+        moving={profiles.find((p) => p.id === dialog.move)?.name}
         submit={(name) =>
-          dialog.rename ? state.rename(dialog.rename, name) : state.create(name)
+          dialog.rename
+            ? state.rename(dialog.rename, name)
+            : state.create(name, dialog.move)
         }
         close={close}
       />

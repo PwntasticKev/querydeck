@@ -122,3 +122,55 @@ test("filtering, live dots, labels and initials", async () => {
   assert.equal(projectInitials("client audit 2026"), "CA");
   assert.equal(projectInitials(""), "");
 });
+
+test("dragging moves a connection into a project at the drop position", async () => {
+  const { moveProfile } = await load();
+  const ids = (l) => l.map((p) => p.id);
+  // Onto a project: after that project's last connection.
+  const joined = moveProfile(list, "db-3", { project: "Fleetworks" });
+  assert.deepEqual(ids(joined), ["db-1", "db-2", "db-3", "sample"]);
+  assert.equal(joined[2].project, "Fleetworks");
+  // Between rows: before the named connection, taking its project.
+  const first = moveProfile(list, "db-3", {
+    project: "Fleetworks",
+    before: "db-1",
+  });
+  assert.deepEqual(ids(first), ["db-3", "db-1", "db-2", "sample"]);
+  // Out of a project: the field is removed, not left empty.
+  const out = moveProfile(list, "db-2", { project: "" });
+  assert.equal("project" in out.find((p) => p.id === "db-2"), false);
+  // The live session and the environment travel with it.
+  const kept = moveProfile(list, "db-2", { project: "Other" });
+  const moved = kept.find((p) => p.id === "db-2");
+  assert.deepEqual(moved.tables, live.tables);
+  assert.equal(moved.revision, 4);
+  assert.equal(
+    moveProfile(list, "db-1", { project: "Other" }).at(-1).environment,
+    "production",
+  );
+  // A new project with no members yet goes to the end.
+  assert.equal(
+    moveProfile(list, "db-1", { project: "Other" }).at(-1).id,
+    "db-1",
+  );
+  // Inputs stay untouched.
+  assert.equal(list[2].project, undefined);
+  assert.throws(() => moveProfile(list, "sample", { project: "X" }), /sample/);
+  assert.throws(
+    () => moveProfile(list, "gone", { project: "X" }),
+    /no longer saved/,
+  );
+});
+
+test("connections are grouped by project with the rest last", async () => {
+  const { groupProfiles } = await load();
+  const groups = groupProfiles(["Fleetworks", "Empty"], list);
+  assert.deepEqual(
+    groups.map((g) => [g.project, g.profiles.map((p) => p.id)]),
+    [
+      ["Fleetworks", ["db-1", "db-2"]],
+      ["Empty", []],
+      ["", ["db-3", "sample"]],
+    ],
+  );
+});
