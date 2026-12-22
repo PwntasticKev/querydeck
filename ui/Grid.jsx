@@ -338,7 +338,17 @@ function QueryError({ message, title, sql, copy }) {
 
 // Copy a column's name, type or definition from the Structure view, or
 // rename it when the table can be altered.
-function FieldMenu({ row: [name, type], x, y, engine, copy, rename, close }) {
+function FieldMenu({
+  row: [name, type],
+  rows,
+  x,
+  y,
+  engine,
+  copy,
+  rename,
+  close,
+}) {
+  const definition = ([n, t]) => sqlName(n, engine) + (t ? " " + t : "");
   const act = (fn) => () => {
     close();
     fn();
@@ -359,13 +369,30 @@ function FieldMenu({ row: [name, type], x, y, engine, copy, rename, close }) {
         <CaseSensitive />
         Copy type
       </button>
-      <button
-        onClick={act(() =>
-          copy(sqlName(name, engine) + (type ? " " + type : ""), "definition"),
-        )}
-      >
+      <button onClick={act(() => copy(definition([name, type]), "definition"))}>
         <SquareCode />
         Copy as definition
+      </button>
+      <hr />
+      <button
+        onClick={act(() =>
+          copy(
+            rows.map((r) => sqlName(r[0], engine)).join(", "),
+            rows.length + " column names",
+          ),
+        )}
+      >
+        <Columns3 />
+        Copy all column names
+      </button>
+      <button
+        title="One per line, ready for a CREATE TABLE"
+        onClick={act(() =>
+          copy(rows.map(definition).join(",\n"), rows.length + " definitions"),
+        )}
+      >
+        <ListChecks />
+        Copy all definitions
       </button>
       {rename && (
         <>
@@ -1489,6 +1516,7 @@ function Results({
       {field && (
         <FieldMenu
           {...field}
+          rows={displayed}
           engine={engine}
           copy={cells.copy}
           rename={alter ? () => setColumn({ from: field.row[0] }) : null}
