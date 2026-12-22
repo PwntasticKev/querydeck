@@ -89,18 +89,18 @@ SQLite files, PostgreSQL, MySQL, MariaDB, CockroachDB and Amazon RDS or Aurora. 
 
 ## Keyboard first
 
-| Action | macOS | Windows |
-| --- | --- | --- |
-| Run selection or whole editor | `Cmd` `Enter` | `Ctrl` `Enter` |
-| Run statement at the cursor | `Cmd` `Shift` `Enter` | `Ctrl` `Shift` `Enter` |
-| New query / close tab | `Cmd` `T` / `Cmd` `W` | `Ctrl` `T` / `Ctrl` `W` |
-| Switch to tab 1 to 9 | `Cmd` `1`…`9` | `Ctrl` `1`…`9` |
-| Find tables and views | `Cmd` `Shift` `F` | `Ctrl` `Shift` `F` |
-| Search open tabs | `Cmd` `Shift` `O` | `Ctrl` `Shift` `O` |
-| Query history | `Cmd` `Shift` `H` | `Ctrl` `Shift` `H` |
-| New connection | `Cmd` `Shift` `N` | `Ctrl` `Shift` `N` |
-| Cancel the running query | `Cmd` `.` | `Ctrl` `.` |
-| Settings | `Cmd` `,` | `Ctrl` `,` |
+| Action                        | macOS                 | Windows                 |
+| ----------------------------- | --------------------- | ----------------------- |
+| Run selection or whole editor | `Cmd` `Enter`         | `Ctrl` `Enter`          |
+| Run statement at the cursor   | `Cmd` `Shift` `Enter` | `Ctrl` `Shift` `Enter`  |
+| New query / close tab         | `Cmd` `T` / `Cmd` `W` | `Ctrl` `T` / `Ctrl` `W` |
+| Switch to tab 1 to 9          | `Cmd` `1`…`9`         | `Ctrl` `1`…`9`          |
+| Find tables and views         | `Cmd` `Shift` `F`     | `Ctrl` `Shift` `F`      |
+| Search open tabs              | `Cmd` `Shift` `O`     | `Ctrl` `Shift` `O`      |
+| Query history                 | `Cmd` `Shift` `H`     | `Ctrl` `Shift` `H`      |
+| New connection                | `Cmd` `Shift` `N`     | `Ctrl` `Shift` `N`      |
+| Cancel the running query      | `Cmd` `.`             | `Ctrl` `.`              |
+| Settings                      | `Cmd` `,`             | `Ctrl` `,`              |
 
 Every binding can be changed under Settings, Shortcuts.
 
