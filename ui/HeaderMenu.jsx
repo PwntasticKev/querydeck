@@ -12,9 +12,11 @@ import {
   EyeOff,
   MoveHorizontal,
   RotateCcw,
+  Columns3,
 } from "lucide-react";
 import { ContextMenu } from "./ContextMenu";
 import { inList } from "./cellRange.mjs";
+import { sqlName } from "./copyFormats.mjs";
 
 const plural = (n) => n.toLocaleString() + (n === 1 ? " value" : " values");
 
@@ -39,6 +41,7 @@ export function HeaderMenu({
   showAll,
   fit,
   resetWidth,
+  names,
 }) {
   const sorted = sort?.i === i ? sort.sign : 0;
   const scope = pageOnly ? " this page" : "";
@@ -85,6 +88,20 @@ export function HeaderMenu({
         <Copy />
         Copy column name
       </button>
+      {names.length > 1 && (
+        <button
+          title="Comma-separated, quoted where SQL needs it"
+          onClick={act(() =>
+            copy(
+              names.map((n) => sqlName(n, engine)).join(", "),
+              names.length + " column names",
+            ),
+          )}
+        >
+          <Columns3 />
+          Copy {hiddenCount ? "shown" : "all"} column names
+        </button>
+      )}
       <button
         disabled={!values.length}
         onClick={act(() =>

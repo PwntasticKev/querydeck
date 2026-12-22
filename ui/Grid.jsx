@@ -1374,6 +1374,7 @@ function Results({
               : null
           }
           hiddenCount={hidden.size}
+          names={shown.map((c) => columns[c])}
           fit={() => fitColumn(header.i, header.name)}
           resetWidth={
             widths[header.name] ? () => setWidth(header.name, null) : null
