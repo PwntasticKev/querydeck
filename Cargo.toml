@@ -24,7 +24,7 @@ url="2"
 # fingerprints and the one-time askpass token.
 sha2="0.10"
 base64="0.22"
-getrandom="0.3"
+getrandom="0.4"
 
 [profile.dev]
 debug=0

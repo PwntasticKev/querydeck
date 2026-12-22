@@ -2679,7 +2679,7 @@ dependencies = [
  "base64 0.22.1",
  "fallible-iterator 0.3.0",
  "futures-util",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "muda",
  "mysql",
  "native-tls",
