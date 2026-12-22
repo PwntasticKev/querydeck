@@ -216,6 +216,8 @@ export function useCellTools({
       column: index < 0 ? "Row " + cell.textContent : columns[index],
       hasCell: index >= 0,
       value: row[index],
+      r,
+      index,
       json: index >= 0 ? prettyJson(row[index]) : null,
       block,
       blockColumn: block ? blockColumn() : null,
@@ -326,7 +328,7 @@ export function useCellTools({
               <button
                 onClick={() => {
                   setMenu(null);
-                  view(menu);
+                  view({ r: menu.r, c: menu.index });
                 }}
               >
                 <Eye />
@@ -429,10 +431,15 @@ export function useCellTools({
             ))}
         </ContextMenu>
       )}
-      {viewing && (
+      {viewing && rows[viewing.r] && (
         <ValueViewer
-          column={viewing.column}
-          value={viewing.value}
+          column={columns[viewing.c]}
+          value={rows[viewing.r][viewing.c]}
+          position={{ row: viewing.r + 1, of: rows.length }}
+          step={(d) => {
+            const r = viewing.r + d;
+            if (rows[r]) view({ ...viewing, r });
+          }}
           copy={copy}
           close={() => view(null)}
         />
@@ -453,7 +460,7 @@ export function useCellTools({
     const index = cell.cellIndex - 1;
     if (!row || index < 0 || index >= columns.length) return;
     window.getSelection()?.removeAllRanges();
-    view({ column: columns[index], value: row[index] });
+    view({ r: cell.parentElement.sectionRowIndex, c: index });
   }
   return {
     onContextMenu,

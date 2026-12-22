@@ -1,18 +1,30 @@
 import React, { useState } from "react";
-import { Copy } from "lucide-react";
-import { Modal } from "./shared";
+import { Copy, ChevronUp, ChevronDown } from "lucide-react";
+import { Modal, Icon } from "./shared";
 import { describeValue } from "./valueView.mjs";
 import "./cellTools.css";
 
 // Read-only. Editing stays with the grid's inline editor, which checks the
 // row's key and original value before writing.
-export function ValueViewer({ column, value, copy, close }) {
+// Alt+Up/Down, or the arrows in the footer, step to the same column in the
+// row above or below without closing.
+export function ValueViewer({ column, value, copy, close, position, step }) {
   const info = describeValue(value);
-  const [formatted, setFormatted] = useState(info.kind === "json");
+  // JSON shows formatted unless turned off, which then holds while stepping.
+  const [raw, setRaw] = useState(false);
+  const formatted = !raw;
   const shown = formatted && info.json ? info.json : value;
   return (
     <Modal title={column} close={close}>
-      <div className="value-viewer">
+      <div
+        className="value-viewer"
+        onKeyDown={(e) => {
+          const d = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+          if (!d || !e.altKey || !step) return;
+          e.preventDefault();
+          step(d);
+        }}
+      >
         {info.kind === "null" ? (
           <p>
             <i className="null">null</i> SQL NULL, no value stored.
@@ -35,7 +47,7 @@ export function ValueViewer({ column, value, copy, close }) {
                   <input
                     type="checkbox"
                     checked={formatted}
-                    onChange={(e) => setFormatted(e.target.checked)}
+                    onChange={(e) => setRaw(!e.target.checked)}
                   />
                   Format JSON
                 </label>
@@ -47,6 +59,28 @@ export function ValueViewer({ column, value, copy, close }) {
           </>
         )}
         <footer>
+          {position && (
+            <span className="value-step">
+              <Icon
+                label="Previous row"
+                title="Previous row · Alt ↑"
+                glyph={ChevronUp}
+                disabled={position.row <= 1}
+                onClick={() => step(-1)}
+              />
+              <Icon
+                label="Next row"
+                title="Next row · Alt ↓"
+                glyph={ChevronDown}
+                disabled={position.row >= position.of}
+                onClick={() => step(1)}
+              />
+              <small>
+                Row {position.row.toLocaleString()} of{" "}
+                {position.of.toLocaleString()}
+              </small>
+            </span>
+          )}
           <button type="button" onClick={close}>
             Close
           </button>
