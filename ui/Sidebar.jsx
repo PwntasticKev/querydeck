@@ -115,6 +115,7 @@ const Relation = memo(function Relation({
 function Source({
   profile: p,
   current,
+  connecting,
   choose,
   refresh,
   disconnect,
@@ -127,6 +128,7 @@ function Source({
   const [menu, setMenu] = useState(null);
   const env = environmentLabel(p.environment);
   const found = p.tables;
+  const pending = connecting === p.id;
   const quick = [
     found && ["Refresh schema", RefreshCw, () => refresh(p.id)],
     canEdit(p) && ["Edit connection", Pencil, () => edit(p)],
@@ -157,7 +159,8 @@ function Source({
         title={[p.name, env, p.project, address(p), p.scope]
           .filter(Boolean)
           .join(" · ")}
-        aria-description={found ? "Resume workspace" : "Reconnect"}
+        aria-description={found ? "Resume workspace" : "Connect"}
+        aria-busy={pending || undefined}
         onClick={() => choose(p)}
       >
         <EngineLogo name={p.provider ?? p.engine} size={19} />
@@ -166,7 +169,7 @@ function Source({
           <small>
             {env && <em className={"env env-" + p.environment}>{env}</em>}
             {env && " · "}
-            {found ? locationFor(p) : "Disconnected"}
+            {found ? locationFor(p) : pending ? "Connecting…" : "Disconnected"}
           </small>
         </span>
         <i className={found ? "dot" : "dot off"} />

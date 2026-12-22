@@ -24,6 +24,7 @@ async function main() {
     const windowActions = [];
     const unexpected = [];
     const file = path.join(tmp, "test.sqlite");
+    const moved = path.join(tmp, "moved.sqlite");
     const boot = ["sample", "catalog", "query"].map((op) => [op, "sample"]);
     const operations = [];
     const pageRequests = [];
@@ -39,6 +40,7 @@ async function main() {
       if (
         (op === "test" || op === "open") &&
         url !== file &&
+        url !== moved &&
         url !== ":memory:"
       ) {
         unexpected.push(op);
@@ -486,9 +488,15 @@ async function main() {
       .getByText("Disconnect", { exact: true })
       .last()
       .click();
+    // One click reconnects a saved connection without the dialog.
+    const beforeClick = operations.length;
     await btn("Scratch").click();
-    await btn("Connect").click();
     await btn("notes").click();
+    assert.ok(
+      operations.slice(beforeClick).some(([op]) => op === "open"),
+      "Clicking a disconnected connection should open it",
+    );
+    assert.equal(await page.locator("dialog.connect").count(), 0);
     await page.getByText("saved", { exact: true }).waitFor();
     await btn("Query 1").click();
     await btn("SQL files").click();
@@ -693,6 +701,7 @@ async function main() {
             database: "demo",
             tables: [["stale", "table"]],
           },
+          { id: "db-moved", engine: "SQLite", name: "Moved file", path: moved },
         ]),
       );
     });
@@ -705,8 +714,14 @@ async function main() {
     await btn("Query history").first().click();
     await page.getByText("Run a query to see it here.").waitFor();
     await btn("Close").click();
+    // A failed one-click connect falls back to the dialog with the reason.
+    await btn("Moved file").click();
+    await page
+      .locator("dialog.connect [role=alert]")
+      .getByText(/Cannot reopen this SQLite file/)
+      .waitFor();
+    await btn("Close").click();
     await btn("Scratch").click();
-    await btn("Connect").click();
     await btn("notes").click();
     await page.getByText("saved", { exact: true }).waitFor();
     if (!nativeWindows) {

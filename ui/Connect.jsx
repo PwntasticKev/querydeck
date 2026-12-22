@@ -276,6 +276,7 @@ function Details({ provider, initial, rds, setRds, picker, tunnel }) {
 // password, which is used only by Test connection.
 export default function Connect({
   initial,
+  failure = "",
   onClose,
   onConnect,
   onSave,
@@ -291,7 +292,7 @@ export default function Connect({
   );
   const [rds, cloud] = useState(Boolean(provider.aurora || initial?.rds));
   const [busy, wait] = useState("");
-  const [error, fail] = useState("");
+  const [error, fail] = useState(failure);
   const [status, report] = useState("");
   // The confirmed host key belongs to one SSH host and port.
   const [pin, setPin] = useState(() => ({
