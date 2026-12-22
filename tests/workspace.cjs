@@ -120,7 +120,7 @@ exports.table = async ({ page, btn, snap, pageRequests }) => {
   assert.equal(pageRequests.at(-1).offset, 200);
   assert.equal(await page.getByLabel("Filter rows").inputValue(), "delivered");
   assert.ok(
-    await page.locator("th button").first().locator(".lucide-arrow-up").count(),
+    await page.locator("th:not(.select-rows) .lucide-arrow-up").count(),
   );
   await btn("Next page").click();
   await page.getByText("Page 4", { exact: true }).waitFor();

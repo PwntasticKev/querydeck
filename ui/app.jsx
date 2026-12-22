@@ -57,6 +57,9 @@ where joined_at >= '2024-01-01'
 order by id
 limit 100;`;
 const sample = { id: "sample", engine: "SQLite", name: "Storefront" };
+// Stands in while no connection exists. It is never listed or stored.
+const noProfile = { id: "", engine: "SQLite", name: "No connection" };
+const SAMPLE_REMOVED = "sampleRemoved";
 let sequence = 0;
 const uid = () => String(++sequence);
 const query = (db, sql = "") => ({
@@ -122,10 +125,10 @@ function App({ demo, first }) {
   const updateInfo = useSyncExternalStore(subscribe, () => release);
   const [profiles, setProfiles] = useState(() => [
     ...storedProfiles(saved("profiles", [])),
-    demo,
+    ...(demo ? [demo] : []),
   ]);
-  const [tabs, setTabs] = useState([first]),
-    [route, navigate] = useState(() => visit(undefined, first.id));
+  const [tabs, setTabs] = useState(first ? [first] : []),
+    [route, navigate] = useState(() => visit(undefined, first?.id));
   const runNumber = useRef(0);
   const [emptyDb, setEmptyDb] = useState("sample");
   const active = route.current;
@@ -137,7 +140,9 @@ function App({ demo, first }) {
   const tab = tabs.find((t) => t.id === active) ?? tabs.at(-1);
   const profile =
     profiles.find((p) => p.id === (tab?.db ?? emptyDb)) ??
-    profiles.find((p) => p.id === "sample");
+    profiles.find((p) => p.id === "sample") ??
+    profiles[0] ??
+    noProfile;
   function error(message) {
     modal({ message });
   }
@@ -490,8 +495,64 @@ function App({ demo, first }) {
       },
     });
   }
+  // Ends the session too, so a live connection can go in one step.
+  function removeConnection(p) {
+    const owned = tabs.filter((t) => t.db === p.id);
+    if (owned.some((t) => t.busy))
+      return error(
+        "A request is running on this connection. Wait for it to finish before removing it.",
+      );
+    const live = p.tables || p.retired;
+    modal({
+      message:
+        "Remove the connection " +
+        p.name +
+        "? " +
+        (p.id === "sample"
+          ? "Changes to the sample data will be lost."
+          : p.path === ":memory:"
+            ? "Data held in memory will be lost."
+            : "The database will be kept.") +
+        (owned.length
+          ? " Open tabs for this connection will close and unsaved SQL will be lost."
+          : "") +
+        disconnectNote(p.transaction),
+      label: "Remove",
+      action: async () => {
+        if (live) {
+          try {
+            await call("close", { db: p.id });
+          } catch (e) {
+            return error(e.message);
+          }
+        }
+        if (tab?.db === p.id)
+          switchTo(tabs.filter((t) => t.db !== p.id).at(-1));
+        setTabs((prev) => prev.filter((t) => t.db !== p.id));
+        setProfiles((list) => list.filter((x) => x.id !== p.id));
+        if (p.id === "sample") save(SAMPLE_REMOVED, true);
+        else
+          save(
+            "profiles",
+            storedProfiles(saved("profiles", [])).filter((x) => x.id !== p.id),
+          );
+      },
+    });
+  }
+  async function restoreSample() {
+    try {
+      const { demo, first } = await openSample();
+      setProfiles((list) => [...list.filter((p) => p.id !== demo.id), demo]);
+      setTabs((prev) => [...prev, first]);
+      select(first.id);
+      save(SAMPLE_REMOVED, false);
+    } catch (e) {
+      error(e.message);
+    }
+  }
   function choose(p) {
     if (overlay) dismiss();
+    if (!p.id) return add();
     if (!p.tables) return modal({ connect: true, initial: p });
     const previous = resume(route, tabs, p.id);
     if (previous) switchTo(previous);
@@ -578,17 +639,7 @@ function App({ demo, first }) {
         error(e.message);
       }
     },
-    remove: (p) =>
-      tabs.some((t) => t.db === p.id)
-        ? error("Close this connection’s draft tabs before removing it.")
-        : modal({
-            message:
-              "Remove the saved connection " +
-              p.name +
-              "? The database will be kept.",
-            label: "Remove",
-            action: () => update(profiles.filter((x) => x.id !== p.id)),
-          }),
+    remove: removeConnection,
   });
   return (
     <Workspace prefs={prefs} style={style} theme={theme} side={side}>
@@ -701,9 +752,12 @@ function App({ demo, first }) {
                 profile.tables ? open(profile.id) : choose(profile)
               }
             >
-              New query
+              {profile.id ? "New query" : "New connection"}
             </button>
-            <button onClick={add}>New connection</button>
+            {profile.id && <button onClick={add}>New connection</button>}
+            {!profiles.some((p) => p.id === "sample") && (
+              <button onClick={restoreSample}>Open sample database</button>
+            )}
           </div>
         )}
       </main>
@@ -809,16 +863,19 @@ function App({ demo, first }) {
   );
 }
 const root = createRoot(document.getElementById("root"));
+async function openSample() {
+  await call("sample", { db: sample.id });
+  const demo = { ...sample, tables: await catalog(sample.id) };
+  const result = await execute(sample.id, example, demo);
+  return {
+    demo,
+    first: { ...query(sample.id, example), savedSql: example, ...result },
+  };
+}
 async function start() {
-  await call("sample", { db: "sample" });
-  const tables = await catalog("sample");
-  const result = await execute("sample", example, { ...sample, tables });
-  root.render(
-    <App
-      demo={{ ...sample, tables }}
-      first={{ ...query("sample", example), savedSql: example, ...result }}
-    />,
-  );
+  const opened =
+    saved(SAMPLE_REMOVED, false) === true ? {} : await openSample();
+  root.render(<App {...opened} />);
 }
 const UPDATE_CHECK_MS = 6 * 60 * 60 * 1000;
 function probeUpdates() {

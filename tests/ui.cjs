@@ -459,7 +459,7 @@ async function main() {
     await btn("Save").click();
     await btn("Local copy").waitFor();
     assert.equal(operations.length, beforeDuplicate);
-    await btn("Remove profile").click();
+    await btn("Remove connection").click();
     await btn("Remove").click();
     await btn("Local copy").waitFor({ state: "detached" });
     await page.locator('.tabs [aria-label="New query"]').click();
