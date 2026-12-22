@@ -107,23 +107,35 @@ fn a_certificate_from_another_ca_is_explained() {
     );
 }
 
-// macOS refuses TLS server certificates valid for more than 825 days, even
-// from a selected CA, and reports it before trust. MySQL's auto-generated
-// certificates last 10 years, which is the reported failure.
-#[cfg(target_os = "macos")]
 #[test]
-fn a_ten_year_certificate_is_explained_on_macos() {
+fn long_lived_mysql_certificate_still_requires_a_valid_chain_and_name() {
     let ca = Authority::new();
     let identity = ca.identity("auto", 3650, "DNS:localhost,IP:127.0.0.1");
     let server = FakeMysql::start(IpAddr::V4(Ipv4Addr::LOCALHOST), Some(identity));
     let error = connect(&secure("127.0.0.1", server.port), Some(&ca.ca()));
-    assert!(error.starts_with(diagnose::VALIDITY_TOO_LONG), "{error}");
+    assert!(error.contains(FIXTURE_ERROR), "{error}");
+    server.finish().unwrap();
+}
+
+#[test]
+fn rds_certificate_without_extended_key_usage_reaches_mysql() {
+    let ca = Authority::new();
+    let identity = ca.identity_with_usage("rds", 2, "DNS:localhost", None);
+    let server = FakeMysql::start(IpAddr::V4(Ipv4Addr::LOCALHOST), Some(identity));
+    let error = connect(&secure("localhost", server.port), Some(&ca.ca()));
+    assert!(error.contains(FIXTURE_ERROR), "{error}");
+    server.finish().unwrap();
+}
+
+#[test]
+fn a_client_only_certificate_cannot_authenticate_a_mysql_server() {
+    let ca = Authority::new();
+    let identity = ca.identity_with_usage("client", 2, "DNS:localhost", Some("clientAuth"));
+    let server = FakeMysql::start(IpAddr::V4(Ipv4Addr::LOCALHOST), Some(identity));
+    let error = connect(&secure("localhost", server.port), Some(&ca.ca()));
     assert!(
-        error.ends_with("The validity period in the certificate exceeds the maximum allowed. }"),
+        error.contains("certificate does not allow extended key usage"),
         "{error}"
     );
-    assert!(
-        server.finish().is_err(),
-        "the client must abort the handshake"
-    );
+    assert!(server.finish().is_err());
 }

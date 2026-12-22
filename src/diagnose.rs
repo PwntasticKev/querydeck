@@ -6,17 +6,16 @@ use std::{
     time::Duration,
 };
 
-/// macOS rejects any TLS server certificate valid for more than 825 days,
-/// before it checks trust. MySQL's auto-generated certificates last 10 years.
-pub const VALIDITY_TOO_LONG: &str = "macOS rejected the server certificate because it is valid for more than 825 days. MySQL's auto-generated certificates are valid for 10 years. Give the server a certificate valid for 825 days or fewer, with this host in its subject alternative names, then select the CA bundle that issued it.";
+/// Applies to connections using Apple's native TLS verifier.
+pub const VALIDITY_TOO_LONG: &str = "macOS rejected the server certificate because it is valid for more than 825 days. Give the server a certificate valid for 825 days or fewer, with this host in its subject alternative names, then select the CA bundle that issued it.";
 pub const HOST_MISMATCH: &str = "The server certificate does not list this host. Connect with a name from its subject alternative names, or reissue the certificate to include it, such as DNS:localhost and IP:127.0.0.1.";
 pub const UNTRUSTED: &str =
     "The server certificate is not signed by a trusted CA. Select the CA bundle that issued it.";
 pub const EXPIRED: &str = "The server certificate has expired or is not valid yet. Check the server clock and renew the certificate.";
 pub const NO_TLS: &str = "The server does not offer TLS. Enable TLS on the server. For a server on this computer, you can turn off Require TLS instead.";
 
-// Lowercase fragments of the messages that macOS Security, Windows SChannel
-// and OpenSSL report for each problem, checked in order.
+// Lowercase fragments of the messages that macOS Security, Windows SChannel,
+// OpenSSL and Rustls report for each problem, checked in order.
 const TLS_PATTERNS: [(&[&str], &str); 5] = [
     (
         &["validity period in the certificate exceeds"],
@@ -24,6 +23,7 @@ const TLS_PATTERNS: [(&[&str], &str); 5] = [
     ),
     (
         &[
+            "certificate not valid for name",
             "host name mismatch",
             "hostname mismatch",
             "target principal name is incorrect",
@@ -33,6 +33,8 @@ const TLS_PATTERNS: [(&[&str], &str); 5] = [
     (
         &[
             "certificates required to validate this certificate cannot be found",
+            "invalid peer certificate: unknownissuer",
+            "invalid peer certificate: badsignature",
             "self-signed certificate",
             "self signed certificate",
             "unable to get local issuer",
@@ -43,6 +45,10 @@ const TLS_PATTERNS: [(&[&str], &str); 5] = [
     ),
     (
         &[
+            "invalid peer certificate: certificate expired",
+            "invalid peer certificate: certificate not valid yet",
+            "invalid peer certificate: expired",
+            "invalid peer certificate: notvalidyet",
             "certificate has expired",
             "certificate is not yet valid",
             "not within its validity period",
@@ -145,6 +151,15 @@ mod tests {
                 "TlsError { The validity period in the certificate exceeds the maximum allowed. }",
                 VALIDITY_TOO_LONG,
             ),
+            (
+                "invalid peer certificate: certificate expired: verification time",
+                EXPIRED,
+            ),
+            (
+                "invalid peer certificate: certificate not valid yet: verification time",
+                EXPIRED,
+            ),
+            ("invalid peer certificate: UnknownIssuer", UNTRUSTED),
             ("A host name mismatch has occurred.", HOST_MISMATCH),
             ("The target principal name is incorrect.", HOST_MISMATCH),
             (

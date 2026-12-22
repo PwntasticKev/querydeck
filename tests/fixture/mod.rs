@@ -81,8 +81,21 @@ impl Authority {
 
     /// Issues a server certificate valid for `days`, as a TLS identity.
     pub fn identity(&self, name: &str, days: u32, san: &str) -> Identity {
+        self.identity_with_usage(name, days, san, Some("serverAuth"))
+    }
+
+    pub fn identity_with_usage(
+        &self,
+        name: &str,
+        days: u32,
+        san: &str,
+        usage: Option<&str>,
+    ) -> Identity {
+        let eku = usage
+            .map(|u| format!("extendedKeyUsage={u}\n"))
+            .unwrap_or_default();
         let ext = format!(
-            "subjectAltName={san}\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\n"
+            "subjectAltName={san}\n{eku}basicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\n"
         );
         let (key, csr, pem, extfile) = (
             format!("{name}.key"),
