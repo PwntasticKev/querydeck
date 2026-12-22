@@ -38,13 +38,17 @@ printf '%s\n' "$STRATA_TEST_PASSWORD" > "$work/password"
     -o "-p $STRATA_postgres_PORT -h 127.0.0.1 -k $work -c ssl=on -c ssl_cert_file=$work/server.pem -c ssl_key_file=$work/server.key" start
 "$pg/createdb" -h "$work" -p "$STRATA_postgres_PORT" -U postgres strata_test
 
+# As on RDS, the MySQL leaf has no extended key usage. Exercise both direct and SSH connections.
+sed '/^extendedKeyUsage=/d' "$work/ext" > "$work/mysql.ext"
+openssl x509 -req -in "$work/server.csr" -CA "$STRATA_TEST_CA" -CAkey "$work/root.key" \
+    -CAcreateserial -days 2 -sha256 -extfile "$work/mysql.ext" -out "$work/mysql.pem"
 export STRATA_mysql_PORT="$(port)"
 printf "ALTER USER 'root'@'localhost' IDENTIFIED BY '%s';\nCREATE DATABASE strata_test;\n" \
     "$STRATA_TEST_PASSWORD" > "$work/start.sql"
 "$my/mysqld" --no-defaults --datadir="$work/my" --initialize-insecure --log-error="$work/init.log"
 "$my/mysqld" --no-defaults --datadir="$work/my" --pid-file="$work/mysql.pid" \
     --socket="$work/mysql.sock" --port="$STRATA_mysql_PORT" --bind-address=127.0.0.1 \
-    --ssl-ca="$STRATA_TEST_CA" --ssl-cert="$work/server.pem" --ssl-key="$work/server.key" \
+    --ssl-ca="$STRATA_TEST_CA" --ssl-cert="$work/mysql.pem" --ssl-key="$work/server.key" \
     --mysqlx=OFF --log-error="$work/mysql.log" --init-file="$work/start.sql" &
 mysql_pid=$!
 for ((n=0; n<150; n++)); do

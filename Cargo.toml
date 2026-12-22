@@ -17,7 +17,6 @@ postgres-native-tls="0.5"
 tokio={version="1",default-features=false,features=["rt"]}
 futures-util={version="0.3",default-features=false}
 native-tls="0.2"
-mysql={version="28",features=["native-tls"]}
 rfd="0.18"
 url="2"
 # Already in the lockfile through the MySQL driver. Used for SSH host key
@@ -28,3 +27,11 @@ getrandom="0.4"
 
 [profile.dev]
 debug=0
+
+# Apple's TLS policy rejects RDS certificates that omit extended key usage.
+# Rustls validates the chain and enforces serverAuth when usage is specified.
+[target.'cfg(target_os = "macos")'.dependencies]
+mysql={version="28",features=["rustls-tls-ring"]}
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+mysql={version="28",features=["native-tls"]}
