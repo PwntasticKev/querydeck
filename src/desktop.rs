@@ -267,15 +267,61 @@ pub fn probe_update() -> Result<serde_json::Value, String> {
     }
     let Some(release) = crate::release_feed::latest(crate::release_feed::Platform::MacOs)? else {
         // Nothing newer: drop any cached build from an update already installed.
+        set_ready(None);
         clear_dir(&download_dir()?)?;
         return Ok(serde_json::Value::Null);
     };
     let cached = download_dir()?.join("QueryDeck.app");
     if let Ok(version) = check_version(&app, &cached, Some(&release.version)) {
+        set_ready(Some(version.clone()));
         return Ok(serde_json::Value::String(version));
     }
+    set_ready(None);
     let downloaded = download_release(&release)?;
-    check_version(&app, &downloaded, Some(&release.version)).map(serde_json::Value::String)
+    let version = check_version(&app, &downloaded, Some(&release.version))?;
+    set_ready(Some(version.clone()));
+    Ok(serde_json::Value::String(version))
+}
+
+// The downloaded release that passed verification and installs on quit.
+#[cfg(target_os = "macos")]
+static READY: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+#[cfg(target_os = "macos")]
+fn set_ready(version: Option<String>) {
+    *READY.lock().unwrap_or_else(|e| e.into_inner()) = version;
+}
+
+/// Call once while quitting. Hands a verified download to the shipped helper,
+/// which waits for this process to exit and verifies the build again before
+/// replacing the app. A running check or a manual install takes precedence.
+#[cfg(target_os = "macos")]
+pub fn install_on_quit() {
+    use std::process::{Command, Stdio};
+    let Ok(_no_probe) = PROBE.try_lock() else {
+        return;
+    };
+    if UPDATE_PENDING.load(std::sync::atomic::Ordering::Acquire) {
+        return;
+    }
+    let ready = READY.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let (Some(version), Ok(app), Ok(dir)) = (ready, installed_app(), download_dir()) else {
+        return;
+    };
+    let started = Command::new("/bin/bash")
+        .arg(app.join("Contents/Resources/update.sh"))
+        .arg(&app)
+        .arg(dir.join("QueryDeck.app"))
+        .arg("--quiet-after-quit")
+        .arg(std::process::id().to_string())
+        .env("QUERYDECK_EXPECTED_VERSION", version)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+    if let Err(e) = started {
+        eprintln!("Could not start the update helper: {e}");
+    }
 }
 
 #[cfg(target_os = "macos")]

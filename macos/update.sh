@@ -98,6 +98,16 @@ replace_staged() (
     trap - EXIT
 )
 
+# Updates can arrive often, so keep only the backup made by this one. Removes
+# nothing but real folders in the exact layout this helper creates.
+prune_backups() {
+    local parent=$1 keep=$2 old
+    for old in "$parent"/.querydeck-update.????????; do
+        [[ -d $old && ! -L $old && $old != "$keep" && -d "$old/Previous.app" ]] || continue
+        rm -rf "$old" || echo "Could not remove the old backup at $old." >&2
+    done
+}
+
 ensure_closed() {
     local path=$1 status
     [[ -f $path && -x /usr/sbin/lsof ]] ||
@@ -114,6 +124,8 @@ apply_upgrade() (
     installed=$1 candidate=$2
     parent=$(dirname "$installed")
     lock="$parent/.querydeck-updating"
+    # A lock left by a crash or power loss must not block updates forever.
+    find "$lock" -prune -type d -empty -mmin +60 -exec rmdir {} \; 2>/dev/null || true
     mkdir "$lock" 2>/dev/null || fail_update "Another update is running or this folder is not writable."
     trap 'rmdir "$lock"' EXIT
     stage=$(mktemp -d "$parent/.querydeck-update.XXXXXXXX")
@@ -128,6 +140,7 @@ apply_upgrade() (
     executable=$(release_info "$installed" CFBundleExecutable)
     ensure_closed "$installed/Contents/MacOS/$executable"
     replace_staged "$installed" "$stage"
+    prune_backups "$parent" "$stage"
     printf 'Updated QueryDeck. Previous version saved at %s/Previous.app\n' "$stage"
 )
 
@@ -171,9 +184,21 @@ end run
 APPLESCRIPT
 }
 
+# Runs after a normal quit with a verified download. No dialog: the person did
+# not ask for anything, and a failure is retried the next time they quit.
+install_quietly() {
+    local logs="$HOME/Library/Logs/QueryDeck" report status=0
+    report=$(/bin/bash "$0" "$1" "$2" --wait-and-apply "$3" 2>&1) || status=$?
+    mkdir -p "$logs"
+    printf '%s exit=%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$status" "$report" > "$logs/update.log"
+    return "$status"
+}
+
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
     if [[ $# == 4 && $3 == --after-quit ]]; then
         notify_after_quit "$1" "$2" "$4"
+    elif [[ $# == 4 && $3 == --quiet-after-quit ]]; then
+        install_quietly "$1" "$2" "$4"
     elif [[ $# == 4 && $3 == --wait-and-apply ]]; then
         wait_for_quit "$4" 120
         update_main "$1" "$2"

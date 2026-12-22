@@ -45,6 +45,24 @@ ditto "$incoming" "$stage/Incoming.app"
 replace_staged "$current" "$stage"
 [[ $(cat "$current/value") == new && $(cat "$incoming/value") == new ]]
 [[ $(cat "$sandbox"/.querydeck-update.*/Previous.app/value) == old ]]
+
+# Only the newest backup is kept. Anything else beside the app is untouched.
+older=$(mktemp -d "$sandbox/.querydeck-update.XXXXXXXX")
+mkdir "$older/Previous.app"
+unrelated=$(mktemp -d "$sandbox/.querydeck-update.XXXXXXXX")
+ln -s "$incoming" "$sandbox/.querydeck-update.linked00"
+prune_backups "$sandbox" "$stage"
+[[ ! -e $older && -d "$stage/Previous.app" && -d $unrelated ]]
+[[ -L "$sandbox/.querydeck-update.linked00" && -d $incoming ]]
+rm "$sandbox/.querydeck-update.linked00"
+
+# A quiet install reports to a log instead of a dialog.
+if HOME="$sandbox/home" /bin/bash ./update.sh "$current" "$incoming" --quiet-after-quit "$(bash -c 'echo $$')"; then
+    echo "Quiet install accepted an unsigned app" >&2; exit 1
+fi
+grep -q "exit=1 .*signed" "$sandbox/home/Library/Logs/QueryDeck/update.log"
+[[ $(cat "$current/value") == new ]]
+
 empty=$(mktemp -d "$sandbox/.querydeck-update.XXXXXXXX")
 expect_error "restored" /bin/bash -c 'source ./update.sh; replace_staged "$1" "$2"' test "$current" "$empty"
 [[ $(cat "$current/value") == new ]]
