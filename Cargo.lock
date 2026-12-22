@@ -2676,7 +2676,7 @@ dependencies = [
 name = "querydeck"
 version = "0.4.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "fallible-iterator 0.3.0",
  "futures-util",
  "getrandom 0.4.4",
