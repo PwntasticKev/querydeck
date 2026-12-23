@@ -14,6 +14,8 @@ Every merge to `main` runs `.github/workflows/release.yml`:
 
 Signing secrets live in the `release` GitHub environment, which only `main` can use. Set them once with `scripts/set-release-secrets.sh` on the Mac that holds the Developer ID certificate. Until they are set, the workflow fails and nobody receives the new version. A daily run retries when the latest release does not match `main`, for example after no macOS runner was available.
 
+Only the run for the newest commit on `main` publishes. Release runs queue one at a time, so an older run can fall behind `main`, and GitHub refuses to let the workflow's own token tag a commit whose workflow files differ from `main`'s (`HTTP 403: Resource not accessible by integration`). An older run therefore skips with a notice, and the newer run's release includes its changes. Skipped runs leave gaps in the patch numbers.
+
 ### How people install and stay updated
 
 - First install: download `QueryDeck-<version>-macos.dmg` from the latest release and drag QueryDeck to Applications. Windows: download the `.zip`, extract `QueryDeck.exe` and run it. It is unsigned, so SmartScreen may warn.
