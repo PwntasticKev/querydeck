@@ -208,7 +208,9 @@ async function main() {
     await btn("Close outline").click();
     const search = page.getByLabel("Find tables");
     await search.fill("CuStOmErS");
-    await page.locator('aside [title^="orders · "]').waitFor({ state: "detached" });
+    await page
+      .locator('aside [title^="orders · "]')
+      .waitFor({ state: "detached" });
     await btn("customers").waitFor();
     await search.fill("");
     await page.locator('aside [title^="orders · "]').waitFor();
@@ -709,13 +711,26 @@ async function main() {
       );
     }, moved);
     const before = operations.length;
+    const drafts = await page.evaluate(() =>
+      JSON.parse(localStorage.getItem("session")).tabs.map((t) => t.title),
+    );
+    assert.ok(drafts.length > 0);
     await page.reload();
-    await name.waitFor();
     await btn("Offline profile").waitFor();
     assert.equal(await btn("stale").count(), 0);
     assert.deepEqual(operations.slice(before), boot);
+    // Query tabs and history come back after a restart.
+    for (const title of drafts)
+      await page
+        .locator(".tabs .strip button[aria-pressed]")
+        .getByText(title, { exact: true })
+        .first()
+        .waitFor();
     await btn("Query history").first().click();
-    await page.getByText("Run a query to see it here.").waitFor();
+    assert.equal(
+      await page.getByText("Run a query to see it here.").count(),
+      0,
+    );
     await btn("Close").click();
     // A failed one-click connect falls back to the dialog with the reason.
     await btn("Moved file").click();

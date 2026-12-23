@@ -260,7 +260,7 @@ export default function History({ history, close, ...actions }) {
                   items.length +
                     " of " +
                     history.length +
-                    " · This session only"}
+                    " · Last 100 runs, kept on this computer"}
               </span>
               <div className="spacer" />
               <button

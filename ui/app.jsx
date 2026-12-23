@@ -17,6 +17,8 @@ import React, {
   useState,
   createRef,
   useRef,
+  useEffect,
+  useMemo,
   useSyncExternalStore,
 } from "react";
 import { createRoot } from "react-dom/client";
@@ -36,6 +38,13 @@ import { nextAnchor } from "./tableTools.mjs";
 import { candidate } from "./origin.mjs";
 import { duplicateProfile, editProfile } from "./profiles.mjs";
 import { rememberClosed, takeClosed } from "./closedTabs.mjs";
+import {
+  snapshotSession,
+  restoreSession,
+  snapshotHistory,
+  restoreHistory,
+  highestId,
+} from "./session.mjs";
 import { useProjects } from "./useProjects";
 import { ProjectModals } from "./ProjectDialogs";
 import { WorkspaceTabs } from "./WorkspaceTabs";
@@ -136,15 +145,49 @@ function Workspace({ prefs, style, theme, side, children }) {
 const sessionLogins = new Map();
 const loginKey = (p) => JSON.stringify([savedUrl(p), p.ca, p.ssh ?? null]);
 
-function App({ demo, first }) {
+// Writes a key only when its contents change, so keystrokes that leave the
+// saved snapshot alone (and every query result) skip the storage write.
+function useSaved(key, value) {
+  const last = useRef(null);
+  useEffect(() => {
+    const json = JSON.stringify(value);
+    if (json === last.current) return;
+    last.current = json;
+    save(key, value);
+  }, [key, value]);
+}
+const withRefs = (t) => ({ ...t, editor: createRef(), gridView: createRef() });
+// Launch already ran the sample query, so a restored tab holding that same
+// query shows its rows again instead of an empty grid.
+const withSampleResult = (t, first) =>
+  first && t.db === first.db && t.sql === first.sql
+    ? {
+        ...t,
+        grid: first.grid,
+        ms: first.ms,
+        fields: first.fields,
+        source: first.source,
+        resultEdited: false,
+      }
+    : t;
+function App({ demo, first, session }) {
   const updateInfo = useSyncExternalStore(subscribe, () => release);
   const [profiles, setProfiles] = useState(() => [
     ...storedProfiles(saved("profiles", [])),
     ...(demo ? [demo] : []),
   ]);
-  const [tabs, setTabs] = useState(first ? [first] : []),
-    [route, navigate] = useState(() => visit(undefined, first?.id));
-  const runNumber = useRef(0);
+  // Drafts from the last session come back; the sample tab is only the
+  // starting point when there is nothing to restore.
+  const [tabs, setTabs] = useState(() =>
+      session?.tabs.length
+        ? session.tabs.map((t) => withRefs(withSampleResult(t, first)))
+        : first
+          ? [first]
+          : [],
+    ),
+    [route, navigate] = useState(() =>
+      visit(undefined, session?.tabs.length ? session.current : first?.id),
+    );
   const [closed, setClosed] = useState([]);
   const [emptyDb, setEmptyDb] = useState("sample");
   const active = route.current;
@@ -154,7 +197,16 @@ function App({ demo, first }) {
   const projectState = useProjects(profiles, update);
   const [connecting, setConnecting] = useState(null);
   const [dialog, modal] = useState(null),
-    [history, record] = useState([]);
+    [history, record] = useState(() => restoreHistory(saved("history", [])));
+  const runNumber = useRef(highestId(history.map((item) => item.id)));
+  useSaved(
+    "session",
+    useMemo(() => snapshotSession(tabs, route.current), [tabs, route.current]),
+  );
+  useSaved(
+    "history",
+    useMemo(() => snapshotHistory(history), [history]),
+  );
   const tab = tabs.find((t) => t.id === active) ?? tabs.at(-1);
   const profile =
     profiles.find((p) => p.id === (tab?.db ?? emptyDb)) ??
@@ -1015,9 +1067,16 @@ async function openSample() {
 }
 async function start() {
   paintStoredTheme();
+  const sampleKept = saved(SAMPLE_REMOVED, false) !== true;
+  const session = restoreSession(saved("session", null), [
+    ...storedProfiles(saved("profiles", [])).map((p) => p.id),
+    ...(sampleKept ? [sample.id] : []),
+  ]);
+  // Tab ids are counters; new tabs must not reuse a restored one.
+  sequence = Math.max(sequence, highestId(session.tabs.map((t) => t.id)));
   const opened =
     saved(SAMPLE_REMOVED, false) === true ? {} : await openSample();
-  root.render(<App {...opened} />);
+  root.render(<App {...opened} session={session} />);
 }
 const UPDATE_CHECK_MS = 6 * 60 * 60 * 1000;
 function probeUpdates() {
