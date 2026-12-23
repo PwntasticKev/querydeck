@@ -1,4 +1,5 @@
-import { chord, commandFor } from "./preferences.mjs";
+import { chord, commandFor, tabStep } from "./preferences.mjs";
+import { windows } from "./engines.mjs";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useStableHandlers } from "./stable";
 
@@ -35,6 +36,7 @@ export function useWorkspaceKeys({
   dismiss,
   keys,
   activate,
+  cycle,
   ...actions
 }) {
   const { handle } = useStableHandlers({
@@ -50,6 +52,13 @@ export function useWorkspaceKeys({
         document.querySelector("dialog[open],.cell-input")
       )
         return;
+      const step = overlay ? 0 : tabStep(event, !windows);
+      if (step) {
+        event.preventDefault();
+        event.stopPropagation();
+        cycle(step);
+        return;
+      }
       const id = commandFor(keys, event);
       if (overlay && !["findTable", "add", "settings"].includes(id)) {
         if (event.key === "Escape") {

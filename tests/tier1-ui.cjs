@@ -126,6 +126,58 @@ async function transactions(page, operations) {
   console.log("Transaction state, commit and rollback passed");
 }
 
+// Tab enters the grid once and leaves it on the next press; the arrows move
+// between cells. Ctrl+Tab steps through the open tabs and wraps.
+async function keyboard(page) {
+  const { runSql } = helpers(page);
+  await runSql("select id, name from customers order by id limit 200", false);
+  await page.locator("tbody").getByText("Olivia Bennett").waitFor();
+  const stops = () => page.locator('.grid tbody [tabindex="0"]').count();
+  assert.equal(await stops(), 1);
+  const where = () =>
+    page.evaluate(() => {
+      const a = document.activeElement;
+      const td = a.closest("tbody td");
+      return td
+        ? "cell " + td.parentElement.sectionRowIndex + "," + td.cellIndex
+        : a.getAttribute("aria-label") || a.tagName;
+    });
+  // From the last column header, the next stop is the grid itself.
+  await page.locator(".grid thead th button").last().focus();
+  await page.keyboard.press("Tab");
+  assert.equal(await where(), "cell 0,0");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await where(), "cell 2,1");
+  assert.equal(await stops(), 1);
+  await page.keyboard.press("Tab");
+  assert.ok(!(await where()).startsWith("cell"), "Tab must leave the grid");
+  await page.keyboard.press("Shift+Tab");
+  assert.equal(await where(), "cell 2,1", "Shift+Tab returns to the same cell");
+
+  const titles = await page
+    .locator(".tabs .strip button[aria-pressed]")
+    .evaluateAll((tabs) => tabs.map((t) => t.getAttribute("aria-label")));
+  const current = () =>
+    page
+      .locator('.tabs .strip button[aria-pressed="true"]')
+      .getAttribute("aria-label");
+  await page.keyboard.press("Meta+t");
+  const added = await current();
+  const all = [...titles, added];
+  await page.keyboard.press("Control+Tab");
+  assert.equal(await current(), all[0], "Ctrl+Tab wraps to the first tab");
+  await page.keyboard.press("Control+Shift+Tab");
+  assert.equal(await current(), added);
+  await page.keyboard.press("Control+PageUp");
+  assert.equal(await current(), all.at(-2));
+  await page.keyboard.press("Meta+Shift+BracketRight");
+  assert.equal(await current(), added);
+  await page.keyboard.press("Meta+w");
+  console.log("Grid Tab stop and tab switching keys passed");
+}
+
 async function copying(page) {
   const { btn, runSql, snap } = helpers(page);
   const copied = () => page.evaluate(() => window.copied.at(-1));
@@ -421,6 +473,7 @@ async function main() {
     if (video) page.setDefaultTimeout(20000);
     await transactions(page, operations);
     await copying(page);
+    await keyboard(page);
     await rowSelection(page);
     await structure(page);
     assert.deepEqual(errors, []);

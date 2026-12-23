@@ -40,3 +40,57 @@ test("invalid saved settings cannot make the editor unreadable", async () => {
   assert.equal(zoom, 100);
   assert.deepEqual(editor, editorDefaults);
 });
+
+test("standard chords step through tabs and wrap at the ends", async () => {
+  const { tabStep, neighbor } = await prefs;
+  const key = (props) => ({
+    isComposing: false,
+    altKey: false,
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: false,
+    key: "",
+    code: "",
+    ...props,
+  });
+  assert.equal(tabStep(key({ ctrlKey: true, key: "Tab" }), true), 1);
+  assert.equal(
+    tabStep(key({ ctrlKey: true, shiftKey: true, key: "Tab" }), false),
+    -1,
+  );
+  assert.equal(tabStep(key({ ctrlKey: true, key: "PageDown" }), false), 1);
+  assert.equal(tabStep(key({ ctrlKey: true, key: "PageUp" }), true), -1);
+  assert.equal(
+    tabStep(
+      key({ metaKey: true, shiftKey: true, key: "}", code: "BracketRight" }),
+      true,
+    ),
+    1,
+  );
+  assert.equal(
+    tabStep(
+      key({ metaKey: true, shiftKey: true, key: "{", code: "BracketLeft" }),
+      true,
+    ),
+    -1,
+  );
+  // Not on Windows, where Ctrl+Shift+[ folds code; and never with Alt.
+  assert.equal(
+    tabStep(
+      key({ metaKey: true, shiftKey: true, code: "BracketRight" }),
+      false,
+    ),
+    0,
+  );
+  assert.equal(
+    tabStep(key({ ctrlKey: true, altKey: true, key: "Tab" }), true),
+    0,
+  );
+  assert.equal(tabStep(key({ metaKey: true, key: "Tab" }), true), 0);
+  const tabs = ["a", "b", "c"];
+  assert.equal(neighbor(tabs, "a", 1), "b");
+  assert.equal(neighbor(tabs, "c", 1), "a");
+  assert.equal(neighbor(tabs, "a", -1), "c");
+  assert.equal(neighbor(tabs, undefined, 1), "b");
+  assert.equal(neighbor([], "a", 1), undefined);
+});
