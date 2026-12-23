@@ -30,6 +30,7 @@ import { Editor } from "./Editor";
 import { Sidebar } from "./Sidebar";
 import { Files } from "./Files";
 import { changesSchema } from "./manual.mjs";
+import { neighbor } from "./preferences.mjs";
 import { Grid } from "./Grid";
 import { Icon, Modal, EmptyState } from "./shared";
 import Connect from "./Connect";
@@ -763,6 +764,7 @@ function App({ demo, first, session }) {
     closeTab: () => tab && closeTab(tab),
     reopenTab,
     activate: (i) => switchTo(tabs[i]),
+    cycle: (step) => switchTo(neighbor(tabs, tab, step)),
     history: () => showHistory(),
     cancel: () => tab?.requestId && cancelQuery(),
   });

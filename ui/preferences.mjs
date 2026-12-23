@@ -85,6 +85,28 @@ export function chord(e) {
   if (!/^(Enter|[A-Z0-9,.=/-])$/.test(key)) return "";
   return (e.altKey ? "Alt+" : "") + (e.shiftKey ? "Shift+" : "") + key;
 }
+// Standard tab switching, fixed like a browser's: Ctrl+Tab and
+// Ctrl+PageDown everywhere, plus Cmd+Shift+] on the Mac. Returns +1 for the
+// next tab, -1 for the previous one, 0 for anything else.
+export function tabStep(e, mac) {
+  if (e.isComposing || e.altKey) return 0;
+  if (e.ctrlKey && !e.metaKey) {
+    if (e.key === "Tab") return e.shiftKey ? -1 : 1;
+    if (!e.shiftKey && e.key === "PageDown") return 1;
+    if (!e.shiftKey && e.key === "PageUp") return -1;
+  }
+  if (mac && e.metaKey && e.shiftKey && !e.ctrlKey) {
+    if (e.code === "BracketRight") return 1;
+    if (e.code === "BracketLeft") return -1;
+  }
+  return 0;
+}
+// The tab `step` places away from `current`, wrapping at either end.
+export function neighbor(tabs, current, step) {
+  if (!tabs.length) return undefined;
+  const at = Math.max(0, tabs.indexOf(current));
+  return tabs[(at + step + tabs.length) % tabs.length];
+}
 export function validKey(key) {
   return (
     /^(Alt\+)?(Shift\+)?(Enter|[A-Z0-9,.=/-])$/.test(key) &&

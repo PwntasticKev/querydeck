@@ -134,7 +134,7 @@ function renderCell(
     <td
       key={index}
       className={num ? (range ? range + " num" : "num") : range}
-      tabIndex={edit ? 0 : -1}
+      tabIndex={-1}
       data-editable={edit ? "" : undefined}
       title={
         edit
@@ -244,7 +244,7 @@ const Row = React.memo(function Row({
       {select ? (
         <td
           role="button"
-          tabIndex={0}
+          tabIndex={-1}
           className="row-number"
           title="Select row · Shift-click for a range · Right-click for actions"
           aria-label={"Select row " + number}
@@ -479,10 +479,31 @@ function Results({
   // Loading a page makes the rows inert, which drops keyboard focus. Track
   // the last focused cell and return to it once the rows are live again.
   const lastCell = useRef(null);
+  // One cell at a time is the grid's Tab stop (a roving tabindex): Tab
+  // enters the grid once and the next Tab leaves it, while the arrow keys
+  // move between cells. The stop follows focus.
   function rememberCell(e) {
     const td = e.target.closest?.("td");
-    if (td) lastCell.current = [td.parentElement.sectionRowIndex, td.cellIndex];
+    if (!td) return;
+    lastCell.current = [td.parentElement.sectionRowIndex, td.cellIndex];
+    if (td.tabIndex !== 0) {
+      for (const stop of td.closest("tbody").querySelectorAll('[tabindex="0"]'))
+        stop.tabIndex = -1;
+      td.tabIndex = 0;
+    }
   }
+  // Rows re-render and pages change, so make sure some cell is still the
+  // stop: the last one used if it is shown, otherwise the first row.
+  useLayoutEffect(() => {
+    const body = scroll.current?.querySelector("tbody");
+    if (!body || body.querySelector('[tabindex="0"]')) return;
+    const at = lastCell.current;
+    const cell =
+      (at && body.rows[at[0]]?.cells[at[1]]?.matches("[tabindex]")
+        ? body.rows[at[0]].cells[at[1]]
+        : null) ?? body.querySelector("td[tabindex]");
+    if (cell) cell.tabIndex = 0;
+  });
   function refocusGrid(at = lastCell.current) {
     requestAnimationFrame(() => {
       const active = document.activeElement;
