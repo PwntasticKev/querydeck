@@ -196,7 +196,10 @@ export function Editor({
     view.current = editor;
     tab.editor.current = null;
     if (previous?.outline) follow(editor.state.selection.main);
-    if (!tab.sql && !previous) editor.focus();
+    // Switching tabs destroys the old editor, which drops focus to the page.
+    // Pick it up here so typing carries on in the tab just opened.
+    if ((!tab.sql && !previous) || document.activeElement === document.body)
+      editor.focus();
     return () => {
       tab.editor.current = {
         state: editor.state,

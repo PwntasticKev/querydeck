@@ -75,7 +75,9 @@ dialog:has(.value-viewer) {
 .tab-actions.cell-menu button[aria-pressed="true"] {
   color: var(--blue);
 }
+/* Sits above the copy notice, so "Copied" never covers its Restore button. */
 .copy-notice.discarded {
+  bottom: 96px;
   display: flex;
   align-items: center;
   gap: 10px;

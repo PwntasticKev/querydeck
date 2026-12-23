@@ -26,6 +26,16 @@ export function reviewReason(sql) {
     return "This can start, finish or change a transaction shared by all tabs on this connection. Commit makes pending writes permanent. Rollback can discard them.";
   return "This statement may change data, schema or session state. Check the target and SQL before running it.";
 }
+// Statements that can change the tables, views or scope the sidebar shows.
+// Rollback is here because some engines undo schema changes with it.
+const schemaStatement =
+  /(?:^|;)\s*(?:create|alter|drop|rename|truncate|comment\s+on|attach|detach|use|set|rollback|call|exec|execute|do)\b/i;
+// True when the sidebar should reload its catalog after running sql.
+// Plain reads, even ones that call functions, leave the catalog alone.
+export function changesSchema(sql) {
+  const code = sql.replace(/--[^\n]*|#[^\n]*|\/\*[\s\S]*?\*\//g, " ");
+  return schemaStatement.test(code);
+}
 const commonCalls = new Set(
   "avg count max min sum coalesce ifnull nullif abs lower upper trim length round substr substring cast in exists and or not as where select from distinct over values".split(
     " ",

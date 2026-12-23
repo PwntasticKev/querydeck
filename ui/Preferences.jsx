@@ -11,6 +11,23 @@ export function useHints() {
   const { keys } = useContext(Preferences);
   return (id) => (keys[id] ? " · " + shortcut(keys[id]) : "");
 }
+function resolveTheme(choice, dark) {
+  return choice === "system" ? (dark ? "dark" : "light") : choice;
+}
+// The page behind the app (and the macOS overscroll area) matches the theme.
+function paintPage(theme) {
+  document.documentElement.className = theme;
+}
+// Runs before the first render so launch never flashes the wrong colour.
+export function paintStoredTheme() {
+  const { theme } = readPreferences(
+    saved("preferences", {}),
+    saved("theme", null),
+  );
+  paintPage(
+    resolveTheme(theme, matchMedia("(prefers-color-scheme: dark)").matches),
+  );
+}
 export function usePreferences() {
   const [prefs, set] = useState(() =>
     readPreferences(saved("preferences", {}), saved("theme", null)),
@@ -26,12 +43,14 @@ export function usePreferences() {
     return () => media.removeEventListener("change", update);
   }, []);
   function change(patch) {
-    const next = { ...prefs, ...patch };
-    set(next);
-    save("preferences", next);
+    set((current) => {
+      const next = { ...current, ...patch };
+      save("preferences", next);
+      return next;
+    });
   }
-  const theme =
-    prefs.theme === "system" ? (dark ? "dark" : "light") : prefs.theme;
+  const theme = resolveTheme(prefs.theme, dark);
+  useEffect(() => paintPage(theme), [theme]);
   const accent = accents[prefs.accent];
   const style = {
     fontFamily: prefs.font.trim()

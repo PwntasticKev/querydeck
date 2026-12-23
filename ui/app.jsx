@@ -27,7 +27,7 @@ import { sshRequest } from "./ssh.mjs";
 import { Editor } from "./Editor";
 import { Sidebar } from "./Sidebar";
 import { Files } from "./Files";
-import { reviewReason } from "./manual.mjs";
+import { changesSchema } from "./manual.mjs";
 import { Grid } from "./Grid";
 import { Icon, Modal, EmptyState } from "./shared";
 import Connect from "./Connect";
@@ -47,7 +47,12 @@ import { SchemaPicker } from "./SchemaPicker";
 import { TextMenu } from "./TextMenu";
 import "./style.css";
 import "./studio.css";
-import { Preferences, usePreferences, shortcut } from "./Preferences";
+import {
+  Preferences,
+  usePreferences,
+  shortcut,
+  paintStoredTheme,
+} from "./Preferences";
 import Settings from "./Settings";
 import "./settings.css";
 
@@ -292,16 +297,25 @@ function App({ demo, first }) {
   });
   async function run(sql, plan = false) {
     const { id, db } = tab;
-    change(id, {
-      gridView: createRef(),
-      resultVersion: (tab.resultVersion ?? 0) + 1,
-      plan: plan ? sql : null,
-      busy: true,
-      error: null,
-      grid: null,
-      source: null,
-      fields: [],
-    });
+    // The previous result stays on screen, inert, until the new one lands,
+    // so a quick rerun swaps results instead of flashing an empty grid.
+    change(id, { busy: true, error: null });
+    const replace = (patch) =>
+      setTabs((prev) =>
+        prev.map((t) =>
+          t.id === id
+            ? {
+                ...t,
+                ...patch,
+                gridView: createRef(),
+                resultVersion: (t.resultVersion ?? 0) + 1,
+                plan: plan ? sql : null,
+                busy: false,
+                requestId: null,
+              }
+            : t,
+        ),
+      );
     const item = entry(++runNumber.current, profile, tab, sql);
     const started = performance.now();
     record((prev) => append(prev, item));
@@ -321,12 +335,14 @@ function App({ demo, first }) {
             (rows.length === 1 ? " row" : " rows")
           : affected + " affected",
       });
-      change(id, { ...result, busy: false, requestId: null, error: null });
+      replace({ ...result, error: null });
     } catch (e) {
       complete(e.cancelled || e.queued ? "Cancelled" : "Failed", {
         error: e.message,
       });
-      change(id, { busy: false, error: e.message, requestId: null });
+      if (e.queued)
+        change(id, { busy: false, error: e.message, requestId: null });
+      else replace({ error: e.message, grid: null, source: null, fields: [] });
       if (e.retired) {
         recoverRoute(db, id);
         // Keep drafts, discard results that belong to the retired session.
@@ -357,7 +373,7 @@ function App({ demo, first }) {
       if (e.queued) return;
     }
     await transactions.track(db);
-    if (!plan && reviewReason(sql)) await refresh(db);
+    if (!plan && changesSchema(sql)) await refresh(db);
   }
   async function cancelQuery() {
     const { id, db, requestId } = tab;
@@ -991,6 +1007,7 @@ async function openSample() {
   };
 }
 async function start() {
+  paintStoredTheme();
   const opened =
     saved(SAMPLE_REMOVED, false) === true ? {} : await openSample();
   root.render(<App {...opened} />);
