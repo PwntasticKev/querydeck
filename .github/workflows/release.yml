@@ -39,7 +39,16 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           needed=true
-          if [[ $GITHUB_EVENT_NAME == schedule ]]; then
+          # GitHub refuses to let this workflow's token tag a commit whose
+          # workflow files differ from main's ("Resource not accessible by
+          # integration"). Runs queue behind each other, so an older run can
+          # fall behind main. The newest run publishes everything instead.
+          head=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
+          if [[ $head != "$GITHUB_SHA" ]]; then
+            echo "::notice title=Release skipped::main has moved on to ${head:0:7}. Its release run publishes this change too."
+            needed=false
+          fi
+          if [[ $needed == true && $GITHUB_EVENT_NAME == schedule ]]; then
             released=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')
             if [[ -n $released && $(gh api "repos/$GH_REPO/commits/$released" --jq .sha) == "$GITHUB_SHA" ]]; then
               needed=false
@@ -180,6 +189,13 @@ jobs:
         run: sha256sum QueryDeck-* > SHA256SUMS.txt && cat SHA256SUMS.txt
       - name: Create release
         run: |
+          # main can move while this run builds. Leave publishing to the
+          # newer run rather than fail on the tag (see the plan job).
+          head=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
+          if [[ $head != "$GITHUB_SHA" ]]; then
+            echo "::notice title=Release skipped::main moved on to ${head:0:7} during this run. Its release run publishes this change too."
+            exit 0
+          fi
           if gh release view "v$VERSION" >/dev/null 2>&1; then
             gh release upload "v$VERSION" dist/* --clobber
           else
