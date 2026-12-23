@@ -164,7 +164,9 @@ async function main() {
 
     // Storefront: one run, then leave an unsaved draft in the same tab.
     await runSql(STOREFRONT_SQL);
-    await page.locator("tbody").getByText("41", { exact: true }).waitFor();
+    // The previous table stays on screen until the new result replaces it.
+    await page.locator("thead").getByText("storefront_marker").waitFor();
+    await page.getByRole("cell", { name: "41", exact: true }).waitFor();
     await editor.fill(STOREFRONT_DRAFT);
     const storefrontTab = await currentTab.getAttribute("aria-label");
 

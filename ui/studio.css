@@ -164,7 +164,7 @@ nav {
   border-radius: 3px;
   background: color-mix(in srgb, var(--accent) 24%, transparent);
   color: inherit;
-  font-weight: 600;
+  font-weight: 500;
 }
 .field {
   padding: 5px 9px 5px 55px;
@@ -292,7 +292,6 @@ dialog .primary,
 }
 .tools .tool-group .icon:hover:not(:disabled) {
   background: var(--base);
-  box-shadow: 0 1px 2px var(--hair);
 }
 .tools .icon:hover:not(:disabled),
 .results button:hover:not(:disabled) {
@@ -422,6 +421,15 @@ dialog .primary,
   .cell-input {
     padding-inline: 6px;
   }
+}
+/* Rows from the previous run or page stay put while the next one loads.
+   They fade only if the load takes a moment, so quick reruns never flicker. */
+.grid tbody {
+  transition: opacity 120ms ease-out;
+}
+.grid tbody[inert] {
+  opacity: 0.55;
+  transition-delay: 150ms;
 }
 @media (prefers-reduced-motion: reduce) {
   .app * {

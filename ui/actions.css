@@ -110,7 +110,6 @@
 }
 .grid tbody tr[aria-selected="true"] td.row-number {
   color: var(--blue);
-  box-shadow: inset 3px 0 var(--blue);
 }
 
 /* A block of cells: tinted inside, outlined around its edge only. */
@@ -217,10 +216,14 @@
   cursor: col-resize;
   z-index: 2;
 }
-.grid thead th .col-resize:hover,
-body.resizing-column .grid thead th .col-resize:active {
-  background: linear-gradient(var(--blue), var(--blue)) center / 2px 100%
-    no-repeat;
+.grid thead th .col-resize::after {
+  content: "";
+  position: absolute;
+  inset: 0 3px;
+}
+.grid thead th .col-resize:hover::after,
+body.resizing-column .grid thead th .col-resize:active::after {
+  background: var(--blue);
 }
 body.resizing-column,
 body.resizing-column * {

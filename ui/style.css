@@ -1,6 +1,18 @@
 * {
   box-sizing: border-box;
 }
+html {
+  background: #fff;
+  color-scheme: light;
+}
+html.dark {
+  background: #1a1b1f;
+  color-scheme: dark;
+}
+html.dimmed {
+  background: #262a31;
+  color-scheme: dark;
+}
 body {
   margin: 0;
   font:
@@ -325,9 +337,8 @@ nav {
   background: var(--base);
   color: var(--text);
   font-weight: 500;
-  box-shadow:
-    0 0 0 6px var(--panel),
-    0 1px 2px var(--hair);
+  /* A panel-coloured ring hides tables scrolling under the sticky button. */
+  box-shadow: 0 0 0 6px var(--panel);
 }
 .newsql:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--blue) 45%, var(--line));
@@ -556,6 +567,9 @@ kbd {
 .scroll {
   overflow: auto;
   flex: 1;
+  /* Cells reached with the keyboard stop clear of the sticky header and
+     row numbers instead of hiding under them. */
+  scroll-padding: 35px 0 0 43px;
 }
 table {
   border-collapse: separate;
@@ -588,8 +602,13 @@ th button {
   padding: 0 14px;
   height: 100%;
   width: 100%;
+  min-width: 0;
   justify-content: flex-start;
   border-radius: 0;
+}
+/* A narrowed column truncates its name; the tooltip shows it in full. */
+th button span {
+  min-width: 0;
 }
 th svg {
   color: var(--muted);
@@ -607,6 +626,23 @@ th:first-child {
   font-size: 12px;
   width: 43px;
   text-align: right;
+}
+/* Row numbers stay in view when a wide result scrolls sideways. The
+   scroll box keeps these layers to itself, under the pane dividers. */
+.grid .scroll {
+  isolation: isolate;
+}
+.grid td:first-child,
+.grid th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+}
+.grid th {
+  z-index: 2;
+}
+.grid th:first-child {
+  z-index: 3;
 }
 td[tabindex] {
   cursor: text;
@@ -803,7 +839,7 @@ dialog p {
 .empty-state strong {
   color: var(--text);
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
 .empty-state p {
@@ -883,7 +919,7 @@ dialog p {
 }
 .query-error strong {
   color: var(--text);
-  font-weight: 600;
+  font-weight: 500;
 }
 .query-error header button {
   display: inline-flex;

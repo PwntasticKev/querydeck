@@ -53,7 +53,7 @@ function hooks() {
     point: () => first() === "72345",
     large: () =>
       first() === "100000" &&
-      get(".grid footer")?.textContent.includes("1000 rows"),
+      get(".grid footer")?.textContent.includes("1,000 rows"),
     next: () => first() === "99900",
     edit: () => get("textarea.cell-input"),
     save: () => account() === "Updated" && !get("textarea.cell-input"),

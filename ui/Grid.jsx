@@ -445,17 +445,27 @@ function Results({
     () => saved?.widths ?? stored?.widths ?? {},
   );
   const firstLayout = useRef(true);
+  // A column drag changes widths on every pointer move. Write the layout
+  // once the drag settles (or the grid closes), not on every frame.
+  const pendingLayout = useRef(null);
   useEffect(() => {
     if (firstLayout.current) return void (firstLayout.current = false);
     if (!remembered) return;
-    save(
-      "gridLayout",
-      writeLayout(setting("gridLayout", {}), remembered, {
-        widths,
-        hidden: [...hiddenNames],
-      }),
-    );
+    const write = () => {
+      pendingLayout.current = null;
+      save(
+        "gridLayout",
+        writeLayout(setting("gridLayout", {}), remembered, {
+          widths,
+          hidden: [...hiddenNames],
+        }),
+      );
+    };
+    pendingLayout.current = write;
+    const timer = setTimeout(write, 250);
+    return () => clearTimeout(timer);
   }, [remembered, widths, hiddenNames]);
+  useEffect(() => () => pendingLayout.current?.(), []);
   function setWidth(name, px) {
     setWidths((prev) => {
       const next = { ...prev };
@@ -466,6 +476,29 @@ function Results({
   }
   const [requestedPage, setPage] = useState(saved?.page ?? 0);
   const scroll = useRef(null);
+  // Loading a page makes the rows inert, which drops keyboard focus. Track
+  // the last focused cell and return to it once the rows are live again.
+  const lastCell = useRef(null);
+  function rememberCell(e) {
+    const td = e.target.closest?.("td");
+    if (td) lastCell.current = [td.parentElement.sectionRowIndex, td.cellIndex];
+  }
+  function refocusGrid(at = lastCell.current) {
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (active && active !== document.body) return;
+      const body = scroll.current?.querySelector("tbody");
+      const cell = at
+        ? body?.rows[at[0]]?.cells[at[1]]
+        : body?.querySelector("td[tabindex]");
+      (cell ?? body?.querySelector("td[tabindex]"))?.focus({
+        preventScroll: true,
+      });
+    });
+  }
+  useEffect(() => {
+    if (!tab.busy && lastCell.current) refocusGrid();
+  }, [tab.busy]);
   function turn(next) {
     setPage(next);
     scroll.current?.scrollTo(0, 0);
@@ -992,7 +1025,10 @@ function Results({
                   find(e.target.value);
                 }}
                 onKeyDown={(e) => {
-                  if (e.key === "Escape") find(null);
+                  if (e.key !== "Escape") return;
+                  // Closing the field removes it; keep the keyboard in the grid.
+                  find(null);
+                  refocusGrid();
                 }}
               />
               <Icon
@@ -1001,6 +1037,7 @@ function Results({
                 onClick={() => {
                   turn(0);
                   find(null);
+                  refocusGrid();
                 }}
               />
             </label>
@@ -1194,6 +1231,13 @@ function Results({
                     return (
                       <th
                         key={i}
+                        aria-sort={
+                          sort?.i === i
+                            ? sort.sign === 1
+                              ? "ascending"
+                              : "descending"
+                            : undefined
+                        }
                         className={
                           [
                             rangeBox &&
@@ -1241,9 +1285,10 @@ function Results({
                       >
                         <button
                           title={
-                            table && !schema
-                              ? "Sort this page"
-                              : "Sort loaded rows"
+                            name +
+                            (table && !schema
+                              ? " · Sort this page"
+                              : " · Sort loaded rows")
                           }
                           onClick={() => {
                             turn(0);
@@ -1257,7 +1302,7 @@ function Results({
                           }}
                         >
                           <Glyph size={15} />
-                          {name}
+                          <span>{name}</span>
                           {sort?.i === i &&
                             (sort.sign === 1 ? (
                               <ArrowUp size={13} />
@@ -1285,6 +1330,7 @@ function Results({
               {/* Keep the old page inert during a load without rebuilding each cell. */}
               <tbody
                 inert={!!busy}
+                onFocus={rememberCell}
                 onContextMenu={
                   schema
                     ? (e) => {
@@ -1447,7 +1493,7 @@ function Results({
               ? affected.toLocaleString() +
                 (affected === 1 ? " row" : " rows") +
                 " affected"
-              : visible.length +
+              : visible.length.toLocaleString() +
                 " " +
                 (schema ? "columns" : visible.length === 1 ? "row" : "rows")}
           {!table && truncated ? " · limit reached" : ""}

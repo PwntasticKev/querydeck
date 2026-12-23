@@ -127,3 +127,29 @@ test("a new editor rechecks columns even when it shares the catalog", async () =
   assert.equal((await complete(first)).options[0].label, "body");
   assert.equal((await complete({})).options[0].label, "memo");
 });
+
+test("only schema and scope changes reload the sidebar catalog", async () => {
+  const { changesSchema } = await load();
+  for (const sql of [
+    "create table t(id int)",
+    "  DROP VIEW v;",
+    "alter table t add c int",
+    "insert into t values (1);\ncreate index i on t(c)",
+    "/* setup */ create table t(id int)",
+    "-- note\ntruncate t",
+    "use reporting",
+    "set search_path to billing",
+    "rollback",
+    "attach database 'x.db' as x",
+  ])
+    assert.equal(changesSchema(sql), true, sql);
+  for (const sql of [
+    "select 1",
+    "select date('now'), json_extract(x, '$.a') from t",
+    "select count(*) from orders -- drop table orders",
+    "update t set c = 1 where id = 2",
+    "insert into t select * from created_items",
+    "select * from t where note = 'x' /* ; drop table t */",
+  ])
+    assert.equal(changesSchema(sql), false, sql);
+});

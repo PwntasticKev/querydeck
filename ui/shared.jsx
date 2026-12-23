@@ -43,12 +43,25 @@ export function useBackdrop(close) {
     },
   };
 }
+// React removes an open <dialog> without close(), so the browser never
+// returns focus. Hand it back to whatever had it, unless something else
+// (a new tab's editor, say) has already taken it.
+export function restoreFocus(previous) {
+  requestAnimationFrame(() => {
+    const lost =
+      !document.activeElement || document.activeElement === document.body;
+    if (lost && previous?.isConnected) previous.focus({ preventScroll: true });
+  });
+}
 export function Modal({ title, close, children, initialFocus }) {
   const ref = useRef();
+  const opener = useRef(null);
   useLayoutEffect(() => {
+    opener.current ??= document.activeElement;
     ref.current.showModal();
     if (initialFocus) ref.current.querySelector(initialFocus)?.focus();
   }, [initialFocus]);
+  useLayoutEffect(() => () => restoreFocus(opener.current), []);
   return (
     <dialog
       ref={ref}

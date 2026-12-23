@@ -10,7 +10,7 @@ use tao::{
     dpi::LogicalSize,
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder},
-    window::WindowBuilder,
+    window::{Theme, WindowBuilder},
 };
 use wry::WebViewBuilder;
 fn main() {
@@ -48,7 +48,14 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
     let builder = WebViewBuilder::new_with_web_context(&mut context);
     #[cfg(not(windows))]
     let builder = WebViewBuilder::new();
+    // Paint the theme's base colour before the page loads, so a dark Mac
+    // never flashes a white window at launch.
+    let base = match window.theme() {
+        Theme::Dark => (26, 27, 31, 255),
+        _ => (255, 255, 255, 255),
+    };
     let view = desktop::configure(builder)
+        .with_background_color(base)
         .with_general_autofill_enabled(false)
         .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
         .with_custom_protocol("strata".into(), |_, request| {

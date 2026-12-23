@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useRef } from "react";
-import { useBackdrop, workspaceScale } from "./shared";
+import { useBackdrop, workspaceScale, restoreFocus } from "./shared";
 
 export function menuPosition(e) {
   e.preventDefault();
@@ -15,8 +15,11 @@ export function ContextMenu({
   className = "",
 }) {
   const ref = useRef(null);
+  const opener = useRef(null);
+  useLayoutEffect(() => () => restoreFocus(opener.current), []);
   useLayoutEffect(() => {
     const node = ref.current;
+    opener.current ??= document.activeElement;
     node.showModal();
     const fit = () => {
       const scale = workspaceScale(node);

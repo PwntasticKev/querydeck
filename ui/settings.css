@@ -28,7 +28,7 @@ aside > footer .profile-button {
   background: var(--accent);
   color: white;
   border-radius: 50%;
-  font-weight: 600;
+  font-weight: 500;
 }
 dialog {
   max-width: calc(96vw / var(--scale));
@@ -66,7 +66,7 @@ dialog:has(.preferences) > header {
 .preferences nav button[aria-current] {
   background: var(--tint);
   color: var(--blue);
-  font-weight: 600;
+  font-weight: 500;
 }
 .preferences section {
   padding: 22px 28px;
@@ -76,11 +76,11 @@ dialog:has(.preferences) > header {
 .preferences h2 {
   margin: 0 0 18px;
   font-size: 17px;
-  font-weight: 600;
+  font-weight: 500;
 }
 .preferences h3 {
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   margin: 24px 0 12px;
 }
 .preferences p {
