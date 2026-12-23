@@ -216,7 +216,9 @@ async function gallery(page, suffix) {
 }
 
 async function main() {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({
+    channel: process.platform === "win32" ? "msedge" : "chrome",
+  });
   try {
     const light = await launch(browser, {
       viewport: { width: 1380, height: 860 },
