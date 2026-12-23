@@ -1,0 +1,111 @@
+/* Project groups in All connections and dragging connections between them.
+   Semantic tokens only. */
+.project-group + .project-group {
+  margin-top: 4px;
+}
+.project-heading {
+  width: 100%;
+  gap: 6px;
+  padding: 6px 6px 6px 4px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--sub);
+}
+.project-heading:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+.project-heading span {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.project-heading small {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.project-heading > svg:first-child {
+  flex: none;
+  transition: transform 120ms;
+}
+.group-empty {
+  margin: 2px 0 4px 24px;
+  padding: 8px;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--sub);
+}
+
+/* While dragging: the row being moved dims, targets tint, and a line marks
+   where the row will land. */
+.sources.dragging,
+.sources.dragging * {
+  cursor: grabbing;
+}
+.sources.dragging .source:hover {
+  background: none;
+}
+.source.dragged {
+  opacity: 0.45;
+}
+.source.drop-before {
+  box-shadow: inset 0 2px 0 var(--blue);
+}
+.source.drop-after {
+  box-shadow: inset 0 -2px 0 var(--blue);
+}
+.project-heading.drop-target,
+.rail-tile.drop-target,
+.rail-tile.drop-target:hover {
+  color: var(--blue);
+  background: var(--tint);
+}
+.project-heading.drop-target,
+.rail-tile.drop-target {
+  box-shadow: 0 0 0 1.5px var(--blue);
+}
+.group-empty.drop-target {
+  border-color: var(--blue);
+  color: var(--blue);
+  background: var(--tint);
+}
+.connection-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--base);
+  border: 1px solid var(--blue);
+  box-shadow: 0 4px 14px var(--shade);
+  pointer-events: none;
+  color: var(--text);
+  opacity: 0.95;
+  will-change: transform;
+}
+.connection-ghost .dot {
+  display: none;
+}
+.project-note {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--sub);
+}
+@media (prefers-reduced-motion: reduce) {
+  .project-heading > svg:first-child {
+    transition: none;
+  }
+}
+/* Group headings take room, so the grouped list may grow a little. */
+aside .sources:has(.project-group) {
+  max-height: 40%;
+}

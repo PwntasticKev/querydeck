@@ -121,3 +121,36 @@ export function projectInitials(name) {
     .join("")
     .toLocaleUpperCase();
 }
+
+// Dragging a connection: it joins `project` ("" for none) and lands just
+// before the connection `before`, or after the project's last connection
+// when `before` is empty. Its environment and live session are kept.
+export function moveProfile(list, id, { project, before = "" }) {
+  if (id === "sample")
+    throw new Error("The sample connection can’t be moved to a project.");
+  const moving = list.find((p) => p.id === id);
+  if (!moving) throw new Error("This connection is no longer saved.");
+  const name = cleanProject(project);
+  const { project: _old, ...rest } = moving;
+  const moved = name ? { ...rest, project: name } : rest;
+  const others = list.filter((p) => p.id !== id);
+  const target =
+    before && before !== id ? others.findIndex((p) => p.id === before) : -1;
+  const last = others.findLastIndex(
+    (p) => p.id !== "sample" && cleanProject(p.project) === name,
+  );
+  const at = target >= 0 ? target : last >= 0 ? last + 1 : others.length;
+  return [...others.slice(0, at), moved, ...others.slice(at)];
+}
+
+// Rows for the All connections list: one group per project in rail order,
+// then connections without a project. Empty projects still get a group so
+// connections can be dragged into them.
+export function groupProfiles(projects, profiles) {
+  const groups = projects.map((name) => ({
+    project: name,
+    profiles: profiles.filter((p) => p.project === name),
+  }));
+  const loose = profiles.filter((p) => !projects.includes(p.project));
+  return [...groups, { project: "", profiles: loose }];
+}

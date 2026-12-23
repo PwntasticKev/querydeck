@@ -49,7 +49,10 @@ import { SQL_NAME } from "./EditorMenu";
 import { canSwitch, schemaWord } from "./schemaSwitch.mjs";
 import { environmentLabel, inProject } from "./projects.mjs";
 import { ProjectRail } from "./ProjectRail";
+import { ConnectionGroups } from "./ConnectionList";
+import { useConnectionDrag } from "./connectionDrag";
 import "./projectRail.css";
+import "./connectionGroups.css";
 import "./profiles.css";
 // Reuse the static glyphs when the same relations survive a catalog refresh.
 const tableIcon = <Table2 size={15} />;
@@ -176,6 +179,15 @@ const Relation = memo(function Relation({
     </>
   );
 });
+// Row classes, including where a dragged connection would land.
+function sourceClass(id, current, drag) {
+  const names = ["source"];
+  if (current) names.push("working");
+  if (drag?.id === id) names.push("dragged");
+  if (drag?.target?.row === id)
+    names.push(drag.target.after ? "drop-after" : "drop-before");
+  return names.join(" ");
+}
 function Source({
   profile: p,
   current,
@@ -188,6 +200,7 @@ function Source({
   duplicate,
   organize,
   open,
+  dragging,
 }) {
   const [menu, setMenu] = useState(null);
   const env = environmentLabel(p.environment);
@@ -214,8 +227,14 @@ function Source({
     fn();
   };
   return (
-    <div className={current ? "source working" : "source"}>
+    <div
+      className={sourceClass(p.id, current, dragging?.drag)}
+      data-id={p.id}
+      data-project={p.project ?? ""}
+    >
       <button
+        onPointerDown={(e) => dragging?.start(e, p.id)}
+        onClickCapture={dragging?.guard}
         onContextMenu={(e) => setMenu(menuPosition(e))}
         aria-haspopup="dialog"
         aria-current={current ? "true" : undefined}
@@ -392,6 +411,7 @@ export const Sidebar = memo(function Sidebar({
   newProject,
   renameProject,
   removeProject,
+  moveConnection,
   profile,
   activeDb,
   activeTable,
@@ -454,6 +474,24 @@ export const Sidebar = memo(function Sidebar({
       : inProject(p, selected),
   );
   const hidden = !!profile.id && !matches.some((p) => p.id === activeDb);
+  const dragging = useConnectionDrag((id, target) =>
+    target.create ? newProject(id) : moveConnection(id, target),
+  );
+  // All connections shows project groups once there is a project to show.
+  const grouped = !needle && !selected && projects.length > 0;
+  const row = (p) => (
+    <Source
+      key={p.id}
+      {...rest}
+      profile={p}
+      dragging={dragging}
+      current={activeDb === p.id}
+      choose={(p) => {
+        searchFor(null);
+        choose(p);
+      }}
+    />
+  );
   useLayoutEffect(() => {
     sources.current
       .querySelector(".working")
@@ -482,6 +520,7 @@ export const Sidebar = memo(function Sidebar({
           create={newProject}
           rename={renameProject}
           remove={removeProject}
+          drag={dragging.drag}
         />
         <div className="sidebar-main">
           <div className="sidebarTitle">
@@ -525,20 +564,22 @@ export const Sidebar = memo(function Sidebar({
               />
             </label>
           )}
-          <div className="sources" ref={sources}>
-            {matches.map((p) => (
-              <Source
-                key={p.id}
-                {...rest}
-                profile={p}
-                current={activeDb === p.id}
-                choose={(p) => {
-                  searchFor(null);
-                  choose(p);
-                }}
+          <div
+            className={"sources" + (dragging.drag ? " dragging" : "")}
+            ref={sources}
+          >
+            {grouped ? (
+              <ConnectionGroups
+                projects={projects}
+                profiles={matches}
+                drag={dragging.drag}
+                row={row}
               />
-            ))}
+            ) : (
+              matches.map(row)
+            )}
             {!matches.length &&
+              !grouped &&
               (needle || !selected ? (
                 <div className="project-empty">
                   <p>
@@ -561,8 +602,9 @@ export const Sidebar = memo(function Sidebar({
               ) : (
                 <div className="project-empty">
                   <p>
-                    No connections in {selected} yet. Right-click a connection
-                    in All connections to move it here.
+                    No connections in {selected} yet. Drag one onto its tile in
+                    the rail, or right-click a connection and choose Project and
+                    environment.
                   </p>
                   <button onClick={add}>
                     <Plus size={15} />

@@ -19,7 +19,7 @@ function moveFocus(e) {
   items[next]?.focus();
 }
 
-function Tile({ name, live, selected, select, rename, remove }) {
+function Tile({ name, live, selected, select, rename, remove, over }) {
   const [menu, setMenu] = useState(null);
   const act = (fn) => () => {
     setMenu(null);
@@ -28,7 +28,8 @@ function Tile({ name, live, selected, select, rename, remove }) {
   return (
     <>
       <button
-        className="rail-tile"
+        className={"rail-tile" + (over ? " drop-target" : "")}
+        data-drop-project={name}
         aria-pressed={selected}
         aria-label={name}
         aria-description={live ? "Has an open connection" : undefined}
@@ -64,7 +65,9 @@ export const ProjectRail = memo(function ProjectRail({
   create,
   rename,
   remove,
+  drag,
 }) {
+  const over = drag?.target?.key;
   return (
     <div
       className="project-rail"
@@ -88,14 +91,16 @@ export const ProjectRail = memo(function ProjectRail({
           name={name}
           live={projectIsLive(profiles, name)}
           selected={selected === name}
+          over={over === "project:" + name}
           {...{ select, rename, remove }}
         />
       ))}
       <button
-        className="rail-tile add"
+        className={"rail-tile add" + (over === "new" ? " drop-target" : "")}
+        data-drop-new
         aria-label="New project"
-        title="New project"
-        onClick={create}
+        title={drag ? "Drop to start a new project" : "New project"}
+        onClick={() => create()}
       >
         <Plus size={15} />
       </button>

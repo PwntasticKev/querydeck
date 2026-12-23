@@ -719,7 +719,14 @@ function App({ demo, first }) {
     edit: (initial) => modal({ connect: true, initial, editing: true }),
     organize: (p) => modal({ organize: p.id }),
     selectProject: (name) => projectState.select(name),
-    newProject: () => modal({ projectName: true }),
+    newProject: (move) => modal({ projectName: true, move }),
+    moveConnection(id, target) {
+      try {
+        projectState.move(id, target);
+      } catch (e) {
+        error(e.message);
+      }
+    },
     renameProject: (name) => modal({ projectName: true, rename: name }),
     removeProject: (name) =>
       modal({

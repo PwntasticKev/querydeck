@@ -3,6 +3,7 @@ import { save, saved } from "./ipc";
 import {
   addProject,
   cleanProject,
+  moveProfile,
   organizeProfile,
   projectList,
   removeProject,
@@ -29,10 +30,16 @@ export function useProjects(profiles, update) {
     projects,
     selected,
     select,
-    create(name) {
+    // `move` is a connection dropped on the new-project tile.
+    create(name, move) {
       const next = addProject(projects, name);
+      if (move) update(moveProfile(profiles, move, { project: next.at(-1) }));
       store(next);
       select(next.at(-1));
+    },
+    // A dragged connection. Its target project already exists in the rail.
+    move(id, { project, before }) {
+      update(moveProfile(profiles, id, { project, before }));
     },
     rename(from, name) {
       const next = renameProject(projects, profiles, from, name);
