@@ -40,6 +40,8 @@ async function launch(browser, options) {
   await page.exposeFunction("bridge", (raw) => {
     const message = JSON.parse(raw);
     operations.push(message.op);
+    // Answers to the native quit prompt; the window handles these.
+    if (["quit", "stay"].includes(message.op)) return;
     const memory = message.op === "open" && message.url === ":memory:";
     if (["open", "test"].includes(message.op) && !memory)
       return page.evaluate(
@@ -79,7 +81,7 @@ function helpers(page) {
   return { btn, editor, runSql, snap };
 }
 
-async function transactions(page) {
+async function transactions(page, operations) {
   const { btn, runSql, snap } = helpers(page);
   const state = page.locator(".transaction");
   assert.equal(await state.count(), 0);
@@ -88,6 +90,17 @@ async function transactions(page) {
   );
   await state.getByText("Transaction open").waitFor();
   await snap("transaction-open-light");
+  // Quitting with an open transaction asks first; Cancel keeps the app open.
+  await page.evaluate(() => window.requestQuit());
+  const quit = page.locator("dialog").filter({ hasText: "still open" });
+  await quit.getByText(/rolls back its pending changes/).waitFor();
+  await snap("quit-open-transaction-light");
+  await quit.getByRole("button", { name: "Cancel" }).click();
+  await quit.waitFor({ state: "detached" });
+  assert.equal(operations.at(-1), "stay");
+  await page.evaluate(() => window.requestQuit());
+  await quit.getByRole("button", { name: "Quit" }).last().click();
+  assert.equal(operations.at(-1), "quit");
   await state.getByRole("button", { name: "Roll back" }).click();
   await page.getByText(/Pending changes from every tab/).waitFor();
   await btn("Roll back").last().click();
@@ -97,6 +110,10 @@ async function transactions(page) {
     false,
   );
   await page.locator("tbody td").getByText("0", { exact: true }).waitFor();
+  // With nothing at risk, quitting answers at once without a prompt.
+  await page.evaluate(() => window.requestQuit());
+  assert.equal(operations.at(-1), "quit");
+  assert.equal(await page.locator("dialog[open]").count(), 0);
 
   await runSql(
     "begin; update customers set city = 'Committed City' where id = 1",
@@ -305,7 +322,9 @@ async function removal(browser, suffix, options) {
 
 async function structure(page) {
   const { btn, snap } = helpers(page);
-  await page.locator('aside [title^="order_items · "]').click({ button: "right" });
+  await page
+    .locator('aside [title^="order_items · "]')
+    .click({ button: "right" });
   await btn("Open structure").click();
   const indexes = page.getByRole("region", { name: "Indexes" });
   await indexes
@@ -371,7 +390,9 @@ async function gallery(page, suffix) {
     .first()
     .click();
   if (narrow) await btn("Show sidebar").click();
-  await page.locator('aside [title^="order_items · "]').click({ button: "right" });
+  await page
+    .locator('aside [title^="order_items · "]')
+    .click({ button: "right" });
   await btn("Open structure").click();
   await page.getByRole("region", { name: "DDL" }).locator("pre").waitFor();
   await page.getByRole("region", { name: "Indexes" }).scrollIntoViewIfNeeded();
@@ -387,7 +408,7 @@ async function main() {
     slowMo: video ? 300 : 0,
   });
   try {
-    const { page, errors } = await launch(browser, {
+    const { page, errors, operations } = await launch(browser, {
       viewport: { width: 1380, height: 860 },
       colorScheme: "light",
       ...(video && {
@@ -398,7 +419,7 @@ async function main() {
       }),
     });
     if (video) page.setDefaultTimeout(20000);
-    await transactions(page);
+    await transactions(page, operations);
     await copying(page);
     await rowSelection(page);
     await structure(page);

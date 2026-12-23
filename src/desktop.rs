@@ -94,10 +94,42 @@ pub fn configure(builder: WebViewBuilder<'_>) -> WebViewBuilder<'_> {
 }
 
 #[cfg(target_os = "macos")]
-pub fn menu() -> Result<muda::Menu, Error> {
-    use muda::{Menu, PredefinedMenuItem as Item, Submenu};
+/// The menu bar, and the id of its Quit item. Quit is a plain item so the
+/// app can check for unfinished work before exiting.
+pub fn menu() -> Result<(muda::Menu, muda::MenuId), Error> {
+    use muda::{
+        Menu, MenuItem, PredefinedMenuItem as Item, Submenu,
+        accelerator::{Accelerator, Code, Modifiers},
+    };
+    let quit = MenuItem::new(
+        "Quit QueryDeck",
+        true,
+        Some(Accelerator::new(Modifiers::META, Code::KeyQ)),
+    );
+    // Close Window is left out: Cmd+W closes the current tab instead.
+    let window = Submenu::with_items(
+        "Window",
+        true,
+        &[
+            &Item::minimize(None),
+            &Item::maximize(None),
+            &Item::fullscreen(None),
+            &Item::separator(),
+            &Item::bring_all_to_front(None),
+        ],
+    )?;
     let menu = Menu::with_items(&[
-        &Submenu::with_items("QueryDeck", true, &[&Item::hide(None), &Item::quit(None)])?,
+        &Submenu::with_items(
+            "QueryDeck",
+            true,
+            &[
+                &Item::hide(None),
+                &Item::hide_others(None),
+                &Item::show_all(None),
+                &Item::separator(),
+                &quit,
+            ],
+        )?,
         &Submenu::with_items(
             "Edit",
             true,
@@ -110,10 +142,12 @@ pub fn menu() -> Result<muda::Menu, Error> {
                 &Item::select_all(None),
             ],
         )?,
+        &window,
     ])?;
     menu.init_for_nsapp();
+    window.set_as_windows_menu_for_nsapp();
 
-    Ok(menu)
+    Ok((menu, quit.id().clone()))
 }
 
 #[cfg(target_os = "macos")]

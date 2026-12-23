@@ -23,3 +23,26 @@ export function disconnectNote(state) {
     ? " Disconnecting rolls back the open transaction."
     : "";
 }
+
+// What quitting now would throw away, or null when nothing is at risk.
+// Drafts are restored at launch, so only live work counts.
+export function quitWarning(profiles, tabs) {
+  const open = profiles.filter((p) => visibleState(p.transaction));
+  const running = tabs.filter((t) => t.busy).length;
+  const parts = [];
+  if (open.length)
+    parts.push(
+      open.length === 1
+        ? "The transaction on " +
+            open[0].name +
+            " is still open. Quitting rolls back its pending changes."
+        : open.length +
+            " transactions are still open. Quitting rolls back their pending changes.",
+    );
+  if (running)
+    parts.push(
+      (running === 1 ? "A query is" : running + " queries are") +
+        " still running and will be stopped.",
+    );
+  return parts.length ? parts.join(" ") : null;
+}
