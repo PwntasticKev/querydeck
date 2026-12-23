@@ -2,17 +2,71 @@
 mod desktop;
 mod release_feed;
 mod scripts;
+mod window_state;
 use querydeck::bridge::Bridge;
 use serde_json::{Value, json};
 use std::cell::RefCell;
 
 use tao::{
-    dpi::LogicalSize,
+    dpi::{LogicalPosition, LogicalSize},
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder},
-    window::{Theme, WindowBuilder},
+    window::{Theme, Window, WindowBuilder},
 };
 use wry::WebViewBuilder;
+/// Applies the remembered window size, and its position when that still
+/// lands on a connected display.
+fn restore_frame(
+    builder: WindowBuilder,
+    events: &tao::event_loop::EventLoop<Message>,
+) -> WindowBuilder {
+    let Some(frame) = window_state::load() else {
+        return builder;
+    };
+    // The full list can come back empty this early on macOS; the primary
+    // display is always known, so it is always included.
+    let displays: Vec<window_state::Area> = events
+        .available_monitors()
+        .chain(events.primary_monitor())
+        .map(|m| {
+            let scale = m.scale_factor();
+            let (at, size) = (m.position(), m.size());
+            window_state::Area {
+                x: at.x as f64 / scale,
+                y: at.y as f64 / scale,
+                width: size.width as f64 / scale,
+                height: size.height as f64 / scale,
+            }
+        })
+        .collect();
+    let builder = builder
+        .with_inner_size(LogicalSize::new(frame.width, frame.height))
+        .with_maximized(frame.maximized);
+    if frame.reachable(&displays) {
+        builder.with_position(LogicalPosition::new(frame.x, frame.y))
+    } else {
+        builder
+    }
+}
+
+/// The window's size and place, unless it is maximized, full screen or
+/// minimized, where its frame says nothing about where it should reopen.
+fn current_frame(window: &Window) -> Option<window_state::Frame> {
+    if window.is_maximized() || window.is_minimized() || window.fullscreen().is_some() {
+        return None;
+    }
+    let scale = window.scale_factor();
+    let at = window.outer_position().ok()?.to_logical::<f64>(scale);
+    let size = window.inner_size().to_logical::<f64>(scale);
+    Some(window_state::Frame {
+        x: at.x,
+        y: at.y,
+        width: size.width,
+        height: size.height,
+        maximized: false,
+    })
+}
+
 fn main() {
     // When ssh runs QueryDeck to answer a password prompt, answer and exit.
     querydeck::ssh::askpass::run_if_requested();
@@ -30,18 +84,42 @@ fn main() {
 
 fn launch() -> Result<(), Box<dyn std::error::Error>> {
     let events = EventLoopBuilder::<Message>::with_user_event().build();
-    let builder = WindowBuilder::new()
-        .with_title("QueryDeck")
-        .with_inner_size(LogicalSize::new(1350., 850.));
+    let builder = restore_frame(
+        WindowBuilder::new()
+            .with_title("QueryDeck")
+            .with_inner_size(LogicalSize::new(1350., 850.))
+            .with_min_inner_size(LogicalSize::new(
+                window_state::MIN_WIDTH,
+                window_state::MIN_HEIGHT,
+            )),
+        &events,
+    );
     let window = desktop::window(builder)?.build(&events)?;
-    #[cfg(target_os = "macos")]
-    let _menu = desktop::menu()?;
     let proxy = events.create_proxy();
+    #[cfg(target_os = "macos")]
+    let _menu = {
+        let (menu, quit) = desktop::menu()?;
+        let asks = proxy.clone();
+        muda::MenuEvent::set_event_handler(Some(move |event: muda::MenuEvent| {
+            if event.id == quit {
+                let _ = asks.send_event(Message::AskQuit);
+            }
+        }));
+        menu
+    };
+    let closer = proxy.clone();
     let host_bridge = std::rc::Rc::new(RefCell::new(Bridge::default()));
     let bridge = host_bridge.clone();
     let responses = proxy.clone();
     let window = std::rc::Rc::new(window);
     let chrome = window.clone();
+    let framed = window.clone();
+    // The last size and place the window had while neither maximized nor
+    // full screen, so un-maximizing after a restart returns there.
+    let mut normal = current_frame(&window);
+    // Set while the page decides whether quitting would lose work. A second
+    // request in that time quits anyway, so a stuck page cannot trap you.
+    let mut asking = false;
     #[cfg(windows)]
     let mut context = desktop::web_context()?;
     #[cfg(windows)]
@@ -80,6 +158,10 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
                     if let Err(error) = chrome.drag_window() {
                         eprintln!("Window drag failed: {error}");
                     }
+                    return;
+                }
+                Some(op @ ("quit" | "stay")) => {
+                    let _ = p.send_event(Message::Quit(op == "quit"));
                     return;
                 }
                 Some("zoomWindow") => {
@@ -132,10 +214,26 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
                 ..
-            } => *flow = ControlFlow::Exit,
+            } => {
+                let _ = closer.send_event(Message::AskQuit);
+            }
+            Event::WindowEvent {
+                event: WindowEvent::Resized(_) | WindowEvent::Moved(_),
+                ..
+            } => {
+                if let Some(frame) = current_frame(&framed) {
+                    normal = Some(frame);
+                }
+            }
             // The loop exits the process without dropping open sessions,
             // so stop their SSH tunnels here.
             Event::LoopDestroyed => {
+                if let Some(frame) = normal {
+                    window_state::save(&window_state::Frame {
+                        maximized: framed.is_maximized(),
+                        ..frame
+                    });
+                }
                 querydeck::ssh::shutdown();
                 #[cfg(target_os = "macos")]
                 desktop::install_on_quit();
@@ -143,6 +241,16 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
             Event::UserEvent(message) => {
                 // Blocking dialogs must run outside the WebView2 callback.
                 let v = match message {
+                    Message::AskQuit if asking => return *flow = ControlFlow::Exit,
+                    Message::AskQuit => {
+                        asking = true;
+                        return evaluate(
+                            &view,
+                            "window.requestQuit ? window.requestQuit() : window.ipc.postMessage('{\"op\":\"quit\"}')",
+                        );
+                    }
+                    Message::Quit(true) => return *flow = ControlFlow::Exit,
+                    Message::Quit(false) => return asking = false,
                     Message::Script(script) => return evaluate(&view, &script),
                     Message::Reply(v) => v,
                     Message::Dialog(request) if request["op"] == "exporttable" => {
@@ -194,6 +302,10 @@ enum Message {
     Script(String),
     Dialog(Value),
     Reply(Value),
+    /// Someone asked to quit: the window's close button or Cmd+Q.
+    AskQuit,
+    /// The page's answer: true quits, false keeps the app open.
+    Quit(bool),
 }
 fn dialog(msg: &Value) -> Result<Value, String> {
     match msg["op"].as_str() {

@@ -51,7 +51,7 @@ import { WorkspaceTabs } from "./WorkspaceTabs";
 import { useWorkspaceKeys, useSidebar } from "./workspace";
 import { useStableHandlers } from "./stable";
 import { useTransactions } from "./Transaction";
-import { disconnectNote } from "./transaction.mjs";
+import { disconnectNote, quitWarning } from "./transaction.mjs";
 import { SchemaPicker } from "./SchemaPicker";
 import { TextMenu } from "./TextMenu";
 import "./style.css";
@@ -203,6 +203,27 @@ function App({ demo, first, session }) {
     "session",
     useMemo(() => snapshotSession(tabs, route.current), [tabs, route.current]),
   );
+  // The native window asks before quitting. Answer at once unless an open
+  // transaction or a running query would be lost.
+  const quitState = useRef();
+  quitState.current = { profiles, tabs };
+  useEffect(() => {
+    const answer = (op) => window.ipc.postMessage(JSON.stringify({ op }));
+    window.requestQuit = () => {
+      const warning = quitWarning(
+        quitState.current.profiles,
+        quitState.current.tabs,
+      );
+      if (!warning) return answer("quit");
+      modal({
+        label: "Quit",
+        message: warning,
+        action: () => answer("quit"),
+        cancel: () => answer("stay"),
+      });
+    };
+    return () => delete window.requestQuit;
+  }, []);
   useSaved(
     "history",
     useMemo(() => snapshotHistory(history), [history]),
@@ -1025,10 +1046,21 @@ function App({ demo, first, session }) {
         />
       )}
       {dialog?.message && (
-        <Modal title={dialog.label || "QueryDeck"} close={() => modal(null)}>
+        <Modal
+          title={dialog.label || "QueryDeck"}
+          close={() => {
+            modal(null);
+            dialog.cancel?.();
+          }}
+        >
           <p>{dialog.message}</p>
           <footer>
-            <button onClick={() => modal(null)}>
+            <button
+              onClick={() => {
+                modal(null);
+                dialog.cancel?.();
+              }}
+            >
               {dialog.action ? "Cancel" : "Close"}
             </button>
             {dialog.action && (

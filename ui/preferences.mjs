@@ -88,7 +88,8 @@ export function chord(e) {
 export function validKey(key) {
   return (
     /^(Alt\+)?(Shift\+)?(Enter|[A-Z0-9,.=/-])$/.test(key) &&
-    !/^[1-9ACVXZYSFQR]$/.test(key)
+    // Reserved by the system and the app menu (Hide, Minimize).
+    !/^[1-9ACVXZYSFQRHM]$/.test(key)
   );
 }
 export function commandFor(keys, event) {
