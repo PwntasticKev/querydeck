@@ -779,6 +779,9 @@ function lift(label, typed) {
   return b && a !== b && a.toLowerCase() === b.toLowerCase() ? 200 : 0;
 }
 
+// Of two names that match equally well, the shorter one is closer.
+const closeness = (name, typed) => (typed ? name.length / 100 : 0);
+
 const detail = (...parts) => parts.filter(Boolean).join(" · ");
 
 function columnOption(c, i, { engine, typed, prefix, table, boost }) {
@@ -918,7 +921,7 @@ export function tableOptions(tables, engine, typed, boost) {
       type: "type",
       detail: kind ?? "table",
       ...(quoted === name ? {} : { apply: quoted }),
-      boost: boost + lift(name, typed),
+      boost: boost + lift(name, typed) - closeness(name, typed),
     };
   });
 }
@@ -954,7 +957,7 @@ function functionOption(name, upper, typed) {
     label,
     type: "function",
     call: noArguments.has(name) ? "after" : "inside",
-    boost: -20 + lift(label, typed),
+    boost: -20 + lift(label, typed) - closeness(name, typed),
   };
 }
 

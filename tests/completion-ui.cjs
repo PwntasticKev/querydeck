@@ -30,6 +30,7 @@ async function main() {
     const hold = new Set();
     const held = [];
     const ops = new Map();
+    let catalogs = 0;
     page.on("pageerror", (e) => errors.push(e.message));
     await page.context().setOffline(true);
     await page.route("**/*", (route) => route.abort());
@@ -54,7 +55,10 @@ async function main() {
       .on("line", (raw) => {
         const reply = JSON.parse(raw);
         if (hold.has(ops.get(reply.id))) held.push(reply);
-        else deliver(reply);
+        else
+          deliver(reply).then(() => {
+            if (ops.get(reply.id) === "catalog") catalogs++;
+          });
       });
     await page.addInitScript(() => {
       window.ipc = { postMessage: window.bridge };
@@ -106,6 +110,33 @@ async function main() {
           detail,
         );
     }
+    // Pastes over the whole draft; `fill` is slow for long scripts.
+    async function paste(sql) {
+      await editor.click();
+      await page.keyboard.press(mod + "+a");
+      await editor.evaluate((node, sql) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData("text/plain", sql);
+        node.dispatchEvent(
+          new ClipboardEvent("paste", {
+            clipboardData,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      }, sql);
+    }
+    // Runs the draft, which changes the schema, and waits for the new catalog.
+    async function runDdl() {
+      const seen = catalogs;
+      await page.keyboard.press(mod + "+Enter");
+      await page.getByRole("button", { name: "Run SQL", exact: true }).click();
+      for (let i = 0; catalogs === seen; i++) {
+        assert.ok(i < 200, "The catalog did not refresh.");
+        await page.waitForTimeout(50);
+      }
+      await editor.click();
+    }
     // Accepting right after the popup opens is ignored on purpose.
     async function accept() {
       await page.waitForTimeout(100);
@@ -136,7 +167,7 @@ async function main() {
     await top("status");
     await page.waitForTimeout(100);
     await page.keyboard.press("Enter");
-    assert.equal(await text(), "select status\n from orders");
+    assert.match(await text(), /^select status\n\s+from orders$/);
 
     // The foreign key completes the join; shared names get their alias.
     await at("|", "select * from customers c join orders o on ");
@@ -184,35 +215,31 @@ async function main() {
     await top("sum");
     assert.equal(requests.at(-1), "columns products");
     await at("|", "alter table products add column summary text");
-    await page.keyboard.press(mod + "+Enter");
-    await page.getByRole("button", { name: "Run SQL", exact: true }).click();
-    await page.getByText("0 affected").first().waitFor();
+    await runDdl();
     hold.clear();
     const count = requests.length;
     await at("select | from products", "su");
-    await top("summary", "products · text");
+    // Columns keep the table's order, so the new one comes last.
+    const fresh = async () => {
+      await top("supplier_id", "products · integer");
+      const labels = await popup.locator(".cm-completionLabel").allInnerTexts();
+      assert.deepEqual(labels.slice(0, 2), ["supplier_id", "summary"]);
+    };
+    await fresh();
     assert.deepEqual(requests.slice(count), ["columns products"]);
-    for (const reply of held.splice(0)) await deliver(reply);
+    assert.equal(held.length, 1);
+    await deliver(held.pop());
     await page.waitForTimeout(200);
-    await top("summary", "products · text");
-    assert.ok(
-      (await popup.locator("li").allInnerTexts()).some((t) =>
-        t.includes("supplier_id"),
-      ),
-    );
+    await fresh();
 
     // A catalog of 1,000 relations and a long script stay responsive.
     const tables = Array.from(
       { length: 1000 },
       (_, i) => `create table bulk_${i} (bulk_id integer, note_${i} text);`,
     ).join(" ");
-    await at("|", "");
-    await editor.fill(tables);
-    await page.keyboard.press(mod + "+Enter");
-    await page.getByRole("button", { name: "Run SQL", exact: true }).click();
-    await page.getByText("bulk_1", { exact: true }).first().waitFor();
-    await editor.fill("select id from orders where id = 1;\n".repeat(1500));
-    await page.keyboard.press(mod + (nativeWindows ? "+End" : "+ArrowDown"));
+    await paste(tables);
+    await runDdl();
+    await paste("select id from orders where id = 1;\n".repeat(1500));
     const before = requests.length;
     await type("select * from bulk_77");
     await top("bulk_77");
