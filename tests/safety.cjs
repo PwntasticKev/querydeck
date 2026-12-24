@@ -52,3 +52,26 @@ test("only a refused sign-in asks for the password again", async () => {
   assert.ok(signInRefused("ERROR 1045 (28000): Access denied for user"));
   assert.ok(!signInRefused("Could not reach MySQL at db:3306. timed out"));
 });
+
+test("the first request to find a loss is reported, but not over the user's", async () => {
+  const { markLost } = await load();
+  const live = { id: "a", tables: [["t", "table"]], transaction: "open" };
+  const message = "gone";
+  // Completion found out first. The user's statement was waiting behind it.
+  const lookup = markLost(live, { op: "columns", sent: true, message });
+  assert.equal(lookup.tables, undefined);
+  assert.equal(lookup.transaction, null);
+  assert.doesNotMatch(lookup.lost.notes.join(" "), /statement/);
+  const both = markLost(lookup, { ...query(false), message });
+  assert.match(both.lost.notes[0], /open transaction was lost/);
+  assert.match(both.lost.notes[1], /Your statement was not sent/);
+  // Later requests, and lookups, change nothing.
+  assert.equal(markLost(both, { ...query(false), message }), both);
+  assert.equal(markLost(lookup, { op: "page", sent: false }), lookup);
+  // One that ran is never replaced by one that was only waiting.
+  const ran = markLost(live, { ...query(true), message });
+  assert.equal(markLost(ran, { op: "edit", sent: false, message }), ran);
+  // A connection the user closed, or that crashed, is not a lost one.
+  const closed = { id: "a", retired: true };
+  assert.equal(markLost(closed, { ...query(false), message }), closed);
+});

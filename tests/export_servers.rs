@@ -548,3 +548,133 @@ fn mysql_refuses_a_repeat_run_in_a_transaction_it_cannot_see() {
     root.sql("DROP FUNCTION sneak");
     root.sql("DROP TABLE hidden");
 }
+
+/// A query export narrows the session to reading and then puts it back. On a
+/// read only connection, back means read only.
+#[test]
+#[ignore = "run tests/servers.sh to provision disposable local servers"]
+fn a_read_only_connection_is_still_read_only_after_an_export() {
+    for engine in ["postgres", "mysql"] {
+        let mut rw = Session::open(engine);
+        rw.sql("CREATE TABLE sealed (id INTEGER PRIMARY KEY)");
+        rw.sql("INSERT INTO sealed VALUES (1),(2)");
+        let mut ro = Session::open(engine);
+        ro.ok(json!({"op":"open","url":url(engine),"readOnly":true}), None);
+        let path = ro.folder.join("sealed.csv");
+        let setting = if engine == "mysql" {
+            "SELECT @@session.transaction_read_only"
+        } else {
+            "SELECT current_setting('default_transaction_read_only')"
+        };
+        let before = ro.sql(setting);
+        assert!(
+            before == json!([["1"]]) || before == json!([["on"]]),
+            "{engine} {before}"
+        );
+        // The statement check lets the second one through on both servers.
+        for sql in [
+            "delete from sealed",
+            "with q as (select 1 as id) delete from sealed where id in (select id from q)",
+        ] {
+            let refused = ro.call(
+                json!({"op":"exportquery","sql":sql,"format":"csv"}),
+                Some(&path),
+            );
+            assert!(refused["error"].is_string(), "{engine} {sql} {refused}");
+            assert!(refused["lost"].is_null(), "{refused}");
+            assert_eq!(fs::read_dir(&ro.folder).unwrap().count(), 0, "{sql}");
+            assert_eq!(ro.sql(setting), before, "{engine} {sql}");
+        }
+        for message in [
+            json!({"op":"exportquery","sql":"select id from sealed order by id","format":"ndjson"}),
+            ro.table("sealed", "ndjson"),
+        ] {
+            assert_eq!(ro.read(message), "{\"id\":1}\n{\"id\":2}\n");
+            assert_eq!(ro.state(), "none");
+            assert_eq!(ro.sql(setting), before, "{engine}");
+        }
+        // Let through by the statement check, so the server has to refuse.
+        let hidden = "with q as (select 1 as id) delete from sealed where id in (select id from q)";
+        let refused = ro.call(json!({"op":"query","sql":hidden}), None);
+        let error = refused["error"].as_str().expect(engine).to_lowercase();
+        assert!(
+            error.contains("read-only") || error.contains("read only"),
+            "{error}"
+        );
+        assert_eq!(rw.sql("SELECT count(*) FROM sealed"), json!([["2"]]));
+        rw.sql("DROP TABLE sealed");
+    }
+}
+
+/// The server ends the session while rows are being written.
+#[test]
+#[ignore = "run tests/servers.sh to provision disposable local servers"]
+fn an_export_whose_session_is_killed_reports_the_loss_once() {
+    for engine in ["postgres", "mysql"] {
+        let mut admin = Session::open(engine);
+        let mut app = Session::open(engine);
+        let table = format!("many_{engine}");
+        admin.sql(&format!("CREATE TABLE {table} (id INTEGER PRIMARY KEY)"));
+        let numbers = (0..1000).map(|n| format!("({n})")).collect::<Vec<_>>();
+        admin.sql(&format!("INSERT INTO {table} VALUES {}", numbers.join(",")));
+        let (ask, end) = if engine == "mysql" {
+            ("SELECT connection_id()", "KILL ")
+        } else {
+            ("SELECT pg_backend_pid()", "SELECT pg_terminate_backend(")
+        };
+        let victim = app.sql(ask)[0][0].as_str().unwrap().to_owned();
+        let path = app.folder.join("out.csv");
+        fs::write(&path, "previous").unwrap();
+        let endless =
+            format!("select /*+ NO_BNL() */ a.id from {table} a, {table} b, {table} c, {table} d");
+        let export = |sql: &str| json!({"op":"exportquery","sql":sql,"format":"csv"});
+        let running = app.send(export(&endless), Some(&path));
+        assert!(app.replies.next(running)["progress"].is_object());
+        // Both wait behind the export.
+        let second = app.send(export("select 1 as a"), Some(&path));
+        let query = app.send(json!({"op":"query","sql":"select 1"}), None);
+        let close = if engine == "mysql" { "" } else { ")" };
+        admin.sql(&format!("{end}{victim}{close}"));
+
+        let failed = app.replies.settle(running);
+        assert_eq!(failed["lost"], json!({"sent":true}), "{engine} {failed}");
+        assert!(failed["retired"].is_null(), "{failed}");
+        let error = failed["error"].as_str().unwrap();
+        assert!(
+            error.contains("connection to the database was lost"),
+            "{error}"
+        );
+        // An export only reads, so nothing is left in doubt.
+        assert!(!error.contains("may have completed"), "{error}");
+        for id in [second, query] {
+            let reply = app.replies.settle(id);
+            assert_eq!(reply["lost"], json!({"sent":false}), "{engine} {reply}");
+            assert!(reply["retired"].is_null(), "{reply}");
+        }
+        assert_eq!(fs::read_to_string(&path).unwrap(), "previous");
+        assert_eq!(fs::read_dir(&app.folder).unwrap().count(), 1);
+        // Later requests keep saying so until the connection is reopened.
+        let later = app.call(export("select 1 as a"), Some(&path));
+        assert_eq!(later["lost"], json!({"sent":false}), "{later}");
+        app.ok(json!({"op":"open","url":url(engine)}), None);
+        app.ok(export("select 1 as a"), Some(&path));
+        assert!(fs::read_to_string(&path).unwrap().contains("\"1\""));
+        assert_eq!(fs::read_dir(&app.folder).unwrap().count(), 1);
+        assert!(app.replies.early.is_empty() && app.replies.rx.try_recv().is_err());
+        admin.sql(&format!("DROP TABLE {table}"));
+    }
+}
+
+fn url(engine: &str) -> String {
+    let user = if engine == "mysql" {
+        "root"
+    } else {
+        "postgres"
+    };
+    let read = |name: &str| env::var(name).unwrap();
+    format!(
+        "{engine}://{user}:{}@127.0.0.1:{}/strata_test?sslmode=disable",
+        read("STRATA_TEST_PASSWORD"),
+        read(&format!("STRATA_{engine}_PORT"))
+    )
+}

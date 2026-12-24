@@ -642,3 +642,26 @@ test("unfinished SQL never throws", async () => {
     if (i % 7 === 0) await run("|" + sql.slice(i), true);
   }
 });
+
+test("lookups stop as soon as the session is gone", async () => {
+  const { metadataQueue } = await import("../ui/metadata.mjs");
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    for (const gone of [{ lost: { sent: true } }, { retired: true }]) {
+      const asked = [];
+      let fail;
+      const queue = metadataQueue((op) => {
+        asked.push(op);
+        return new Promise((_, reject) => (fail = reject));
+      });
+      const replies = ["a", "b", "c"].map((op) => queue.load(op));
+      fail(Object.assign(new Error("gone"), gone));
+      assert.deepEqual(await Promise.all(replies), Array(3).fill(undefined));
+      assert.deepEqual(asked, ["a"]);
+      assert.equal(queue.peek("c"), null);
+    }
+  } finally {
+    console.warn = warn;
+  }
+});

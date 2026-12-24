@@ -189,3 +189,54 @@ fn a_destination_in_the_message_is_ignored() {
     assert!(reply["error"].is_string());
     assert!(folder.entries().is_empty());
 }
+
+/// A read only connection exports what it can read, and refuses anything else
+/// before a file exists.
+#[test]
+fn a_read_only_connection_exports_reads_and_refuses_the_rest() {
+    let folder = Folder::new("read-only");
+    let source = Folder::new("read-only-source");
+    let file = source.0.join("data.sqlite");
+    let path = folder.0.join("out.ndjson");
+    fs::write(&path, "previous").unwrap();
+    let mut app = Harness {
+        bridge: Bridge::default(),
+        replies: Replies::new(),
+    };
+    for message in [
+        json!({"id":1,"db":"rw","op":"open","url":file}),
+        json!({"id":2,"db":"rw","op":"query","sql":"CREATE TABLE n(id INTEGER PRIMARY KEY); INSERT INTO n VALUES (1),(2)"}),
+        json!({"id":3,"db":"ro","op":"open","url":file,"readOnly":true}),
+    ] {
+        let reply = app.call(&message, None);
+        assert!(reply["error"].is_null(), "{reply}");
+    }
+    let export = |id: u64, sql: &str| json!({"id":id,"db":"ro","op":"exportquery","sql":sql,"format":"ndjson"});
+    for (id, sql) in [
+        (4, "DELETE FROM n RETURNING id"),
+        (5, "SELECT 1; DELETE FROM n"),
+        (6, "PRAGMA query_only = OFF"),
+        (7, "ATTACH ':memory:' AS other"),
+        (8, "WITH q AS (SELECT 1) DELETE FROM n RETURNING id"),
+    ] {
+        let reply = app.call(&export(id, sql), Some(&path));
+        assert!(reply["error"].is_string(), "{sql} returned {reply}");
+        assert!(reply["lost"].is_null() && reply["retired"].is_null());
+        assert_eq!(folder.entries(), ["out.ndjson"], "{sql}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "previous", "{sql}");
+    }
+    let reply = app.call(&export(9, "SELECT id FROM n ORDER BY id"), Some(&path));
+    assert_eq!(reply["data"]["rows"], 2, "{reply}");
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "{\"id\":1}\n{\"id\":2}\n"
+    );
+    let table = json!({"id":10,"db":"ro","op":"exporttable","table":"n","target":"\"main\".\"n\"","format":"ndjson"});
+    assert_eq!(app.call(&table, Some(&path))["data"]["rows"], 2);
+    // Exporting leaves the connection read only.
+    let write = json!({"id":11,"db":"ro","op":"query","sql":"DELETE FROM n"});
+    assert!(app.call(&write, None)["error"].is_string());
+    for (id, db) in [(12, "ro"), (13, "rw")] {
+        app.call(&json!({"id":id,"db":db,"op":"close"}), None);
+    }
+}

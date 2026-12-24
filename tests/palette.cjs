@@ -138,6 +138,8 @@ test("connections match on environment and address without listing secrets", asy
     2,
   );
   assert.ok(!JSON.stringify(items).includes("hunter2"));
+  const lost = { ...old, retired: true, lost: { notes: [] } };
+  assert.match(connectionItems([lost], "shop")[0].detail, /Connection lost/);
 });
 
 test("history lists each query once and explains runs it cannot reopen", async () => {

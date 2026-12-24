@@ -66,6 +66,9 @@ function sabotage({ seed, secret }) {
       fail();
     return find.apply(this, args);
   };
+  // Only the sidebar groups relations into tables and views. Completion reads
+  // the same catalog, so a bad row there would reach the editor as well.
+  guard(Object, "freeze", "sidebar", (v) => v && "count" in v && "view" in v);
   // A row with one cell that throws while the named fault is set.
   const trap = (row, i, name) =>
     Object.defineProperty([...row], i, {
@@ -86,9 +89,6 @@ function sabotage({ seed, secret }) {
     delete window.replace[op];
     if (change) reply = { ...reply, ...change };
     const rows = reply.data?.rows;
-    // Only the sidebar reads whether a relation is a table or a view.
-    if (rows && op === "catalog")
-      reply.data.rows = rows.map((r) => trap(r, 1, "sidebar"));
     if (rows && op === "query")
       reply.data.rows = rows.map((r) => trap(r, 0, "results"));
     window.receive(reply);
@@ -280,6 +280,28 @@ async function areas(browser) {
   await page.keyboard.press(mod + "+Enter");
   await page.getByRole("cell", { name: "6", exact: true }).waitFor();
 
+  // A crashed export is reported once, by the message that offers Reconnect.
+  await replace("exportquery", crash);
+  await button("Export data").click();
+  await button("Export full result").click();
+  await dialog.getByText("internal error while exporting").waitFor();
+  await dialog.getByText("No file was changed").waitFor();
+  assert.equal(await dialog.count(), 1);
+  assert.equal(await page.locator(".export-status").count(), 0);
+  await dialog.getByRole("button", { name: "Reconnect" }).click();
+  await dialog.waitFor({ state: "detached" });
+  await button("orders").waitFor();
+  assert.equal(await editor.innerText(), "select 6 as again");
+
+  // The command palette is contained like the other dialogs.
+  await fault("dialog");
+  await page.keyboard.press(mod + "+k");
+  await page.getByText("This window stopped working").waitFor();
+  await fault(null);
+  await button("Close").click();
+  await dialog.waitFor({ state: "detached" });
+  assert.equal(await editor.innerText(), "select 6 as again");
+
   await button("Settings").click();
   await button("About").click();
   await page.getByRole("list", { name: "Recent internal errors" }).waitFor();
@@ -297,6 +319,7 @@ async function areas(browser) {
     /Dialog: /,
     /Connection: Stopped during page at bridge\.rs:42/,
     /Connection: Stopped during query at bridge\.rs:42/,
+    /Connection: Stopped during exportquery at bridge\.rs:42/,
     /query: 4\.32 s, completed/,
   ])
     assert.match(diagnostics, line);
@@ -330,6 +353,32 @@ async function wholeApp(browser) {
   await button("Try again").click();
   await editor.getByText("typed since launch").waitFor();
   await page.waitForFunction(() => !localStorage.getItem("restoring"));
+  await page.close();
+}
+
+// Draft saves are held back for up to a second. One still waiting when the
+// window fails goes with the tabs set aside, and never lands after them.
+async function delayedSave(browser) {
+  const page = await launch(browser, {
+    session: { tabs: [draft("3", "sample", "select 3")], current: "3" },
+  });
+  const { button, editor, fault, stored, copied } = tools(page);
+  await editor.click();
+  await page.waitForFunction(() => !localStorage.getItem("restoring"));
+  await page.keyboard.press("End");
+  // The first key is written at once and starts the wait for the others.
+  await page.keyboard.type("0 as last_words");
+  await fault("app");
+  await page.keyboard.press(mod + "+t");
+  await page.getByText("QueryDeck ran into a problem").waitFor();
+  await fault(null);
+  await button("Start without restoring").click();
+  await editor.getByText("from customers").waitFor();
+  await page.waitForTimeout(1500);
+  assert.doesNotMatch(JSON.stringify(await stored("session")), /last_words/);
+  await button("Settings").click();
+  await button("About").click();
+  assert.equal(await copied("Copy SQL"), "-- Query 3\nselect 30 as last_words");
   await page.close();
 }
 
@@ -399,7 +448,7 @@ async function main() {
     channel: process.platform === "win32" ? "msedge" : "chrome",
   });
   try {
-    for (const journey of [areas, wholeApp, crashLoop, lostTabs]) {
+    for (const journey of [areas, wholeApp, delayedSave, crashLoop, lostTabs]) {
       await journey(browser);
       console.log(journey.name + " passed");
     }

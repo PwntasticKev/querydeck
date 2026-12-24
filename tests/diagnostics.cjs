@@ -156,3 +156,26 @@ test("the web engine is named without the rest of the user agent", async () => {
   );
   assert.equal(webEngine(text), "Unknown");
 });
+
+test("a lost connection or a failed export leaks nothing either", async () => {
+  const d = await load();
+  const ms = 6000;
+  const replies = {
+    query: {
+      error: `The connection was lost. Details: ${text}`,
+      lost: { sent: true },
+    },
+    exportquery: { error: `Could not write ${text}`, lost: { sent: false } },
+    exporttable: { error: text, crashed: "export.rs:7", retired: true },
+    open: { error: `Could not reach ${text}` },
+  };
+  for (const [op, reply] of Object.entries(replies))
+    d.noteReply(op, { id: 1, ms, ...reply });
+  const output = await fullReport();
+  assertClean(output);
+  assertClean(JSON.stringify([d.recentErrors(), d.slowRequests()]));
+  assert.match(output, /exportquery: 6\.00 s, failed/);
+  assert.match(output, /Stopped during exporttable at export\.rs:7/);
+  // A loss is the network's doing, not an internal error.
+  assert.equal(d.recentErrors().length, 1);
+});

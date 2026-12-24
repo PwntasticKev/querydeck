@@ -11,8 +11,11 @@ const os = require("node:os");
 const path = require("node:path");
 
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), "querydeck-safety-"));
+const saved = path.join(folder, "saved");
+fs.mkdirSync(saved);
 const db = spawn(require("./fixture-path.cjs"), [], {
   stdio: ["pipe", "pipe", "inherit"],
+  env: { ...process.env, QUERYDECK_EXPORT_DIR: saved },
 });
 const waiting = new Map();
 let page;
@@ -33,13 +36,17 @@ function ask(message) {
   });
 }
 const file = (name) => path.join(folder, name + ".sqlite");
+// Enough columns for the grid to mount only those near the viewport.
+const WIDE = Array.from({ length: 60 }, (_, i) => "column_" + (i + 1));
 async function create(name) {
   const id = "make-" + name;
   for (const message of [
     { op: "open", url: file(name) },
     {
       op: "query",
-      sql: "CREATE TABLE notes(id INTEGER PRIMARY KEY, body TEXT); INSERT INTO notes(body) VALUES ('first'),('second')",
+      sql:
+        "CREATE TABLE notes(id INTEGER PRIMARY KEY, body TEXT); INSERT INTO notes(body) VALUES ('first'),('second');" +
+        `CREATE TABLE wide(id INTEGER PRIMARY KEY, ${WIDE.join(" TEXT, ")} TEXT); INSERT INTO wide(id, ${WIDE[0]}, ${WIDE.at(-1)}) VALUES (1, 'near', 'far')`,
     },
     { op: "close" },
   ]) {
@@ -179,6 +186,17 @@ async function chord(keys) {
 const runAll = () => chord("Enter");
 // The bundled default for Run current.
 const runCurrent = () => chord("Shift+Enter");
+async function palette(command) {
+  await page.keyboard.press(mod + "+k");
+  await dialog()
+    .getByRole("combobox")
+    .fill(">" + command);
+  return dialog().getByRole("option", { name: command }).first();
+}
+const closeDialog = async () => {
+  await page.keyboard.press("Escape");
+  await dialog().waitFor({ state: "detached" });
+};
 async function connect(id) {
   await row(id).click();
   await label(id).locator(".dot:not(.off)").waitFor();
@@ -241,6 +259,44 @@ async function readOnly() {
   }
   await snap("read-only");
   await page.keyboard.press("Escape");
+
+  // A full export only reads, so it still works here. The message about it
+  // and the lock both hold in a grid that mounts a part of its columns.
+  await button("New query").first().click();
+  await type("select * from wide");
+  await runAll();
+  await cell("near").waitFor();
+  await button("Export data").click();
+  await dialog().getByRole("radio", { name: "NDJSON" }).check();
+  await button("Export full result").click();
+  const status = page.locator(".export-status");
+  await status.getByText(/^Exported 1 row of .+ to NDJSON$/).waitFor();
+  const [name] = fs.readdirSync(saved);
+  const line = fs.readFileSync(path.join(saved, name), "utf8");
+  assert.equal(JSON.parse(line).column_60, "far");
+  await page.locator('button[title^="wide · Drag into the editor"]').click();
+  await cell("near").waitFor();
+  await page.locator("table.windowed").waitFor();
+  assert.equal(await cell("far").count(), 0);
+  await cell("near").click();
+  await page.keyboard.press("End");
+  await cell("far").waitFor();
+  assert.equal(
+    await cell("far").evaluate((node) => {
+      const box = node.closest(".scroll").getBoundingClientRect();
+      const { right, bottom } = node.getBoundingClientRect();
+      return right <= box.right + 1 && bottom <= box.bottom + 1;
+    }),
+    true,
+  );
+  await page.keyboard.press("Enter");
+  await cell("far").dblclick();
+  assert.equal(await page.locator("td input, td textarea").count(), 0);
+  await dialog().getByText("3 characters").waitFor();
+  await closeDialog();
+  assert.equal(await button("Insert row").isDisabled(), true);
+  await snap("read-only-wide");
+  await button("Dismiss export message").click();
 }
 
 async function production() {
@@ -269,6 +325,12 @@ async function production() {
   await dialog().getByText("Orders live", { exact: true }).waitFor();
   await dialog().getByText("Production", { exact: true }).waitFor();
   assert.equal(await dialog().getByRole("textbox").count(), 0);
+  assert.equal(queries("orders").length, before);
+  await closeDialog();
+  // So is one started from the command palette.
+  await palette("Run current statement");
+  await page.keyboard.press("Enter");
+  await dialog().getByText("Orders live", { exact: true }).waitFor();
   assert.equal(queries("orders").length, before);
   await dialog().getByRole("button", { name: "Run on production" }).click();
   await dialog().waitFor({ state: "detached" });
@@ -332,6 +394,30 @@ async function recovery() {
   await label("billing").getByText("Connection lost").waitFor();
   assert.equal(await dialog().count(), 0);
   await snap("lost");
+  // Nothing offers what needs the session, and each says why.
+  for (const command of ["Run current statement", "Refresh schema"]) {
+    const item = await palette(command);
+    assert.equal(await item.getAttribute("aria-disabled"), "true", command);
+    assert.match(await item.innerText(), /connection was lost/);
+    await closeDialog();
+  }
+  await button("Export data").click();
+  await dialog()
+    .getByText(/connection was lost/)
+    .waitFor();
+  assert.equal(await button("Export full result").isDisabled(), true);
+  assert.equal(await button("Export loaded rows").isEnabled(), true);
+  await closeDialog();
+  // Typing asks the lost session for nothing. The draft goes back after.
+  const asked = sent.length;
+  const draft = await editor().innerText();
+  await editor().fill("select  from notes n where n.");
+  await page.keyboard.press(mod + "+End");
+  await page.keyboard.type("b", { delay: 30 });
+  await page.waitForTimeout(400);
+  assert.deepEqual(sent.slice(asked), []);
+  await editor().fill(draft);
+  await page.keyboard.press("Escape");
   if (shots) {
     await page.emulateMedia({ colorScheme: "dark" });
     await snap("lost-dark");
