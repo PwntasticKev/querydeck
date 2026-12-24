@@ -2,7 +2,8 @@ import React, { useState } from "react";
 import { FolderOpen, Save } from "lucide-react";
 import { Modal } from "./shared";
 import { call } from "./ipc";
-export function Files({ tab, profile, close, opened, saved }) {
+import { contained } from "./Boundary";
+function FilesDialog({ tab, profile, close, opened, saved }) {
   const [error, fail] = useState("");
   const [busy, wait] = useState(false);
   async function choose(save) {
@@ -59,3 +60,4 @@ export function Files({ tab, profile, close, opened, saved }) {
     </Modal>
   );
 }
+export const Files = contained(FilesDialog, "dialog");

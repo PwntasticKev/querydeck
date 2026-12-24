@@ -14,6 +14,7 @@ import { ProjectFields } from "./ProjectDialogs";
 import { HostKeyTrust, SshFields } from "./SshFields";
 import { scanHostKeys, sshHost, unknownHostKey } from "./ssh.mjs";
 import "./connect.css";
+import { contained } from "./Boundary";
 
 // Normalized like the stored profile, so "::1" and "[::1]" are one host.
 const target = (host, port) =>
@@ -274,7 +275,7 @@ function Details({ provider, initial, rds, setRds, picker, tunnel }) {
 // With onSave the dialog edits a saved, disconnected profile: it validates
 // the details and stores them without opening a session or keeping the
 // password, which is used only by Test connection.
-export default function Connect({
+function ConnectDialog({
   initial,
   failure = "",
   onClose,
@@ -460,3 +461,4 @@ export default function Connect({
     </dialog>
   );
 }
+export default contained(ConnectDialog, "dialog");

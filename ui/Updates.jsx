@@ -4,8 +4,9 @@ import { Mark } from "./Brand";
 import { windows } from "./engines.mjs";
 import { call } from "./ipc";
 import { version } from "../package.json";
+import { contained } from "./Boundary";
 
-export function Updates({ close, updateInfo, installed }) {
+function UpdatesDialog({ close, updateInfo, installed }) {
   const [result, show] = useState({
     message: updateInfo.message,
     error: updateInfo.error,
@@ -119,3 +120,4 @@ export function Updates({ close, updateInfo, installed }) {
     </Modal>
   );
 }
+export const Updates = contained(UpdatesDialog, "dialog");

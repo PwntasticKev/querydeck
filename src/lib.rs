@@ -1,6 +1,7 @@
 use fallible_iterator::FallibleIterator;
 pub mod bridge;
 mod browse;
+mod crash;
 mod details;
 pub mod diagnose;
 mod export;

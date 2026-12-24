@@ -192,6 +192,18 @@ impl Canceller {
         (interrupted, state.delivery.take())
     }
 
+    /// Worker: a panic ended this request and its session is gone.
+    pub fn abandon(&self, id: u64) {
+        let mut state = self.state();
+        state.engine = Engine::Closed;
+        state.active = None;
+        state.interrupted = None;
+        state.delivery = None;
+        state.retire = false;
+        drop(state);
+        self.forget(id);
+    }
+
     pub fn retired(&self) -> bool {
         std::mem::take(&mut self.state().retire)
     }

@@ -3,15 +3,9 @@ import { KeyRound } from "lucide-react";
 import { Modal } from "./shared";
 import { selectionSql } from "./tableTools.mjs";
 import "./queryColumns.css";
+import { contained } from "./Boundary";
 
-export function QueryColumns({
-  grid,
-  fields,
-  engine,
-  connection,
-  close,
-  open,
-}) {
+function QueryColumnsDialog({ grid, fields, engine, connection, close, open }) {
   const [selected, setSelected] = useState(grid.columns);
   const [filter, search] = useState("");
   const selection = new Set(selected);
@@ -100,3 +94,4 @@ export function QueryColumns({
     </Modal>
   );
 }
+export const QueryColumns = contained(QueryColumnsDialog, "dialog");

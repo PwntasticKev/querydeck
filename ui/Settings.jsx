@@ -10,6 +10,7 @@ import {
   Database,
   Orbit,
   Check,
+  Info,
 } from "lucide-react";
 import { Modal } from "./shared";
 import { Preferences, mod, shortcut } from "./Preferences";
@@ -22,12 +23,15 @@ import {
   validKey,
 } from "./preferences.mjs";
 import { Preview } from "./Editor";
+import { Diagnostics } from "./Diagnostics";
+import { contained } from "./Boundary";
 
 const sections = {
   Appearance: Palette,
   "Your profile": CircleUserRound,
   "SQL editor": SquareTerminal,
   Shortcuts: Keyboard,
+  About: Info,
 };
 const icons = {
   Initials: null,
@@ -340,13 +344,14 @@ function Shortcuts({ change }) {
     </>
   );
 }
-export default function Settings({ initial, change, close }) {
+function SettingsDialog({ initial, change, close, engine }) {
   const [page, set] = useState(initial);
   const Panel = {
     Appearance,
     "Your profile": Profile,
     "SQL editor": EditorSettings,
     Shortcuts,
+    About: Diagnostics,
   }[page];
   return (
     <Modal title="Settings" close={close}>
@@ -365,9 +370,10 @@ export default function Settings({ initial, change, close }) {
         </nav>
         <section key={page}>
           <h2>{page}</h2>
-          <Panel change={change} />
+          <Panel change={change} engine={engine} />
         </section>
       </div>
     </Modal>
   );
 }
+export default contained(SettingsDialog, "dialog");

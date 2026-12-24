@@ -1,8 +1,9 @@
 import React from "react";
 import { Modal } from "./shared";
 import "./review.css";
+import { contained } from "./Boundary";
 
-export default function Review({ request, profile, close, confirm }) {
+function ReviewDialog({ request, profile, close, confirm }) {
   return (
     <Modal title="Review SQL" close={close}>
       <div className="review">
@@ -36,3 +37,4 @@ export default function Review({ request, profile, close, confirm }) {
     </Modal>
   );
 }
+export default contained(ReviewDialog, "dialog");

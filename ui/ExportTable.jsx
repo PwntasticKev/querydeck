@@ -1,8 +1,9 @@
 import React from "react";
 import { Modal } from "./shared";
 import { viewLabel } from "./TableView";
+import { contained } from "./Boundary";
 
-export function ExportTable({ tab, connection, count, page, all, close }) {
+function ExportTableDialog({ tab, connection, count, page, all, close }) {
   return (
     <Modal title="Export CSV" close={close}>
       <div className="review">
@@ -34,3 +35,4 @@ export function ExportTable({ tab, connection, count, page, all, close }) {
     </Modal>
   );
 }
+export const ExportTable = contained(ExportTableDialog, "dialog");

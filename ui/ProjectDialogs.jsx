@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Modal } from "./shared";
 import { MAX_PROJECT_NAME, environments } from "./projects.mjs";
+import { contained } from "./Boundary";
 
 // Form fields shared by the connection dialog and the organize dialog.
 // They post as "project" and "environment".
@@ -137,7 +138,7 @@ export function Organize({ profile, projects, submit, close }) {
 }
 
 // The project dialogs App can open: { projectName, rename } or { organize }.
-export function ProjectModals({ dialog, close, state, profiles }) {
+function ProjectModalsDialog({ dialog, close, state, profiles }) {
   if (dialog?.projectName)
     return (
       <ProjectName
@@ -164,3 +165,4 @@ export function ProjectModals({ dialog, close, state, profiles }) {
     );
   return null;
 }
+export const ProjectModals = contained(ProjectModalsDialog, "dialog");

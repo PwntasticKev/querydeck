@@ -3,12 +3,13 @@ import { Copy, ChevronUp, ChevronDown } from "lucide-react";
 import { Modal, Icon } from "./shared";
 import { describeValue } from "./valueView.mjs";
 import "./cellTools.css";
+import { contained } from "./Boundary";
 
 // Read-only. Editing stays with the grid's inline editor, which checks the
 // row's key and original value before writing.
 // Alt+Up/Down, or the arrows in the footer, step to the same column in the
 // row above or below without closing.
-export function ValueViewer({ column, value, copy, close, position, step }) {
+function ValueViewerDialog({ column, value, copy, close, position, step }) {
   const info = describeValue(value);
   // JSON shows formatted unless turned off, which then holds while stepping.
   const [raw, setRaw] = useState(false);
@@ -99,3 +100,4 @@ export function ValueViewer({ column, value, copy, close, position, step }) {
     </Modal>
   );
 }
+export const ValueViewer = contained(ValueViewerDialog, "dialog");
