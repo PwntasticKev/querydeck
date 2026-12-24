@@ -175,7 +175,16 @@ const dialog = () => page.locator("dialog");
 const queries = (id) => sent.filter((m) => m.op === "query" && m.db === id);
 const label = (id) => page.locator(`.source[data-id="${id}"]`).first();
 async function type(sql) {
+  // A closed dialog hands focus back a frame later, which would drop the
+  // selection that fill is about to replace.
+  await page.evaluate(
+    () =>
+      new Promise((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => done())),
+      ),
+  );
   await editor().fill(sql);
+  assert.equal(await editor().innerText(), sql);
   await page.keyboard.press(mod + "+End");
 }
 // The chords do nothing while an earlier statement is still finishing.
