@@ -65,7 +65,7 @@ See columns, indexes, primary, unique, foreign key and check constraints, and th
 
 ### Query history that keeps up
 
-Every manual run is kept for the session with its timing, row count and outcome. Search it, filter by connection or status, pin favorites, or reopen any query as a draft.
+Every manual run is kept on your device with its timing, row count and outcome. Search it, filter by connection or status, pin favorites, or reopen any query as a draft.
 
 <img alt="The query history dialog with four completed Storefront queries and the details of the latest run" src="docs/media/readme/history.png">
 
@@ -108,7 +108,7 @@ Every binding can be changed under Settings, Shortcuts.
 ## Your data stays yours
 
 - Release builds check GitHub for a newer QueryDeck at launch and every six hours. That request carries no connection, query or usage data. Development builds never check.
-- Connection profiles, the theme and preferences live in local WebView storage. **Passwords, SQL drafts, history and results are never saved** to profiles. Drafts and history clear when you quit.
+- Connection profiles, the theme, preferences, open query tabs and query history live in local WebView storage, so your drafts come back after a restart. **Passwords and results are never saved.**
 - Saved profiles start disconnected. Server connections talk only to the database you chose. For fully offline use, stick to local SQLite files or in-memory databases.
 
 Every detail, from cancellation semantics to TLS rules and editable result sets, is in the [user guide](docs/USER-GUIDE.md).
