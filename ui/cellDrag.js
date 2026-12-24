@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { extendRange } from "./cellRange.mjs";
+import { columnOf } from "./columnWindow.mjs";
 
 // The body cell under a node, as a page row and a result column. The row
 // number column is -1. Open editors and the add-column row never count.
@@ -8,7 +9,8 @@ function cellAt(node, count) {
   if (!td || td.closest(".editing")) return null;
   const r = td.parentElement.sectionRowIndex;
   if (r < 0 || r >= count) return null;
-  return { td, r, c: td.cellIndex - 1 };
+  const c = columnOf(td);
+  return Number.isNaN(c) ? null : { td, r, c };
 }
 
 const EDGE = 32;
@@ -17,7 +19,14 @@ const STEP = 22;
 // Sweeping across cells selects a rectangle and sweeping down row numbers
 // selects rows. A press that stays inside one cell is still a plain click,
 // so clicking to edit, selecting text in a cell and row picks are unchanged.
-export function useCellDrag({ scroll, rows, range, chooseCells, pickRows }) {
+export function useCellDrag({
+  scroll,
+  rows,
+  range,
+  chooseCells,
+  pickRows,
+  focusCell,
+}) {
   const [active, setActive] = useState(false);
   const sweep = useRef(null);
   const swallow = useRef(false);
@@ -28,11 +37,6 @@ export function useCellDrag({ scroll, rows, range, chooseCells, pickRows }) {
   const listeners = useRef(null);
   useEffect(() => () => listeners.current?.(), []);
 
-  function focusCell(r, c) {
-    scroll.current
-      ?.querySelector("tbody")
-      ?.rows[r]?.cells[c + 1]?.focus({ preventScroll: true });
-  }
   // Keep sweeping past the visible edge by nudging the scroller.
   function nudge(e) {
     const node = scroll.current;
@@ -89,8 +93,8 @@ export function useCellDrag({ scroll, rows, range, chooseCells, pickRows }) {
     // The click that ends a sweep is not an edit or a row pick.
     swallow.current = true;
     setTimeout(() => (swallow.current = false));
-    if (s.rows) focusCell(s.last, -1);
-    else focusCell(...s.last);
+    const [r, c] = s.rows ? [s.last, -1] : s.last;
+    focusCell(r, c, { preventScroll: true });
   }
   function begin(state) {
     sweep.current = state;

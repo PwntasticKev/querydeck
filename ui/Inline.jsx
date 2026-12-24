@@ -6,13 +6,7 @@ import React, {
 } from "react";
 import { Check, X, Undo2 } from "lucide-react";
 import { call } from "./ipc";
-
-function focusCell(node, step = 0) {
-  const all = Array.from(node.body.querySelectorAll("[data-editable]") ?? []);
-  const position = node.position;
-  const next = all[position + step] ?? all[position];
-  if (next?.isConnected) next.focus();
-}
+import { columnOf } from "./columnWindow.mjs";
 
 function draftValue(draft) {
   return draft.empty ? null : draft.text;
@@ -21,7 +15,9 @@ function isDirty(draft) {
   return draftValue(draft) !== draft.old;
 }
 
-export function useCellEditor({ tab, load, patchResult }) {
+// `focusEditable(row, column, step)` focuses the cell that many editable cells
+// on, by position on the page.
+export function useCellEditor({ tab, load, patchResult, focusEditable }) {
   const [draft, set] = useState(null);
   // The last edit Escape threw away, kept briefly so it can be restored.
   const [discarded, setDiscarded] = useState(null);
@@ -39,14 +35,12 @@ export function useCellEditor({ tab, load, patchResult }) {
   const begin = useCallback((node, row, column, old, keys) => {
     setDiscarded(null);
     const body = node.closest("tbody");
-    const position = Array.from(
-      body.querySelectorAll("[data-editable]"),
-    ).indexOf(node);
+    const at = [node.parentElement.sectionRowIndex, columnOf(node)];
     set((prev) =>
       prev && (prev.busy || isDirty(prev))
         ? prev
         : {
-            node: { body, position },
+            node: { body, at },
             row,
             column,
             old,
@@ -60,7 +54,7 @@ export function useCellEditor({ tab, load, patchResult }) {
     if (!draft || draft.busy) return;
     if (isDirty(draft)) setDiscarded({ ...draft, error: "" });
     set(null);
-    requestAnimationFrame(() => focusCell(draft.node, step));
+    requestAnimationFrame(() => focusEditable(...draft.node.at, step));
   }
   function restore() {
     if (!discarded || draft) return;
@@ -133,7 +127,7 @@ export function useCellEditor({ tab, load, patchResult }) {
       if (tab.table) await load(tab.offset);
       else patchResult(row, column, value);
       set(null);
-      requestAnimationFrame(() => focusCell(node, step));
+      requestAnimationFrame(() => focusEditable(...node.at, step));
     } catch (e) {
       update({ busy: false, error: e.message });
     }
@@ -147,10 +141,15 @@ function selectText(el) {
     el.select();
   }
 }
-export function Inline({ editor }) {
+export function Inline({ editor, colIndex }) {
   const { draft: d, save, cancel, update } = editor;
   return (
-    <td className="editing" data-editable="" tabIndex={-1}>
+    <td
+      className="editing"
+      data-editable=""
+      tabIndex={-1}
+      aria-colindex={colIndex}
+    >
       <textarea
         className="cell-input"
         rows={1}
