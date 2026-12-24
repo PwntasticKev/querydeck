@@ -187,3 +187,35 @@ fn a_connection_is_writable_unless_read_only_is_asked_for() {
         json!([["changed"]])
     );
 }
+
+/// SQLite falls back to a read only handle when permissions deny writing.
+/// That is not the user's setting, so nothing is checked or refused here.
+#[test]
+fn an_unwritable_file_opened_normally_is_not_a_read_only_connection() {
+    let mut app = Harness::new("unwritable");
+    let file = app.seed();
+    let writable = std::fs::metadata(&file).unwrap().permissions();
+    let mut denied = writable.clone();
+    denied.set_readonly(true);
+    std::fs::set_permissions(&file, denied).unwrap();
+    let mut replies = Vec::new();
+    for existing in [false, true] {
+        let open = json!({"op":"open","url":file,"existing":existing});
+        replies.push((
+            app.call("other", open),
+            app.query(
+                "other",
+                "CREATE TEMP TABLE scratch AS SELECT body FROM notes; SELECT body FROM scratch",
+            ),
+            app.query("other", "UPDATE notes SET body = 'changed'"),
+        ));
+    }
+    std::fs::set_permissions(&file, writable).unwrap();
+    for (open, temporary, write) in replies {
+        assert!(open["error"].is_null(), "{open}");
+        assert_eq!(temporary["data"]["rows"], json!([["keep"]]), "{temporary}");
+        let error = write["error"].as_str().unwrap();
+        assert!(error.contains("readonly database"), "{error}");
+        assert!(!error.contains("Read only"), "{error}");
+    }
+}

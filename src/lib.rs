@@ -78,7 +78,7 @@ impl Page {
     }
 }
 pub enum Database {
-    Local(Connection),
+    Local(read_only::LocalFile),
     Remote(Box<Server>, bool),
 }
 type Result<T> = std::result::Result<T, String>;
@@ -144,7 +144,7 @@ impl Database {
             .map_err(err)?;
         conn.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))
             .map_err(err)?;
-        Ok(Self::Local(conn))
+        Ok(Self::Local(read_only::LocalFile::new(conn, read_only)))
     }
     pub fn query(&mut self, sql: &str) -> Result<Grid> {
         let conn = match self {

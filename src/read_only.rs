@@ -32,6 +32,32 @@ const MYSQL_ENFORCE: &str =
 // MariaDB and MySQL before 5.7.20 only have the older name.
 const MARIADB_ENFORCE: &str = "SET SESSION TRANSACTION READ ONLY; SELECT @@session.tx_read_only";
 
+/// An SQLite connection and whether the user asked for it to be read only.
+/// SQLite cannot tell: it also reports a file it lacks permission to write.
+pub struct LocalFile {
+    conn: rusqlite::Connection,
+    read_only: bool,
+}
+
+impl LocalFile {
+    pub(crate) fn new(conn: rusqlite::Connection, read_only: bool) -> Self {
+        Self { conn, read_only }
+    }
+}
+
+impl std::ops::Deref for LocalFile {
+    type Target = rusqlite::Connection;
+    fn deref(&self) -> &Self::Target {
+        &self.conn
+    }
+}
+
+impl std::ops::DerefMut for LocalFile {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.conn
+    }
+}
+
 impl Database {
     pub(crate) fn open_read_only_file(path: &str) -> Result<rusqlite::Connection> {
         if path == ":memory:" {
@@ -47,7 +73,7 @@ impl Database {
     /// Whether the user asked for a read only connection.
     pub(crate) fn is_read_only(&self) -> bool {
         match self {
-            Self::Local(conn) => conn.is_readonly("main").unwrap_or(false),
+            Self::Local(file) => file.read_only,
             Self::Remote(server, _) => server.read_only(),
         }
     }
