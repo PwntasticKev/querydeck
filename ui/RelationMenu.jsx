@@ -48,6 +48,7 @@ export function RelationMenu({
   open,
   engine,
   connection,
+  lock,
   pinned,
   pin,
   startExport,
@@ -190,6 +191,17 @@ export function RelationMenu({
       {label}
     </button>
   );
+  // Changes stay in the menu, turned off, with the reason in their tooltip.
+  const change = (Glyph, label, action, title) => (
+    <button
+      disabled={busy || !!lock}
+      title={lock || title}
+      onClick={() => perform(action)}
+    >
+      <Glyph />
+      {label}
+    </button>
+  );
   return (
     <ContextMenu
       name={name}
@@ -205,7 +217,7 @@ export function RelationMenu({
         () => go("structure"),
         "View and edit columns",
       )}
-      {table && item(TableProperties, "Edit table…", () => go("edit"))}
+      {table && change(TableProperties, "Edit table…", () => go("edit"))}
       {item(
         PencilLine,
         "Edit query",
@@ -228,7 +240,9 @@ export function RelationMenu({
       }))}
       <hr />
       {table &&
-        item(FileInput, "Import data…", () => ({ preview: { import: true } }))}
+        change(FileInput, "Import data…", () => ({
+          preview: { import: true },
+        }))}
       {item(FileOutput, "Export as SQL…", async () => {
         await call("savescript", {
           sql: await (table ? script() : structure()),
@@ -244,13 +258,13 @@ export function RelationMenu({
       {table && (
         <div className="table-danger">
           <hr />
-          {item(
+          {change(
             Eraser,
             "Truncate table…",
             () => prepare("truncate"),
             "Review SQL to remove all rows",
           )}
-          {item(
+          {change(
             Trash2,
             "Delete table…",
             () => prepare("drop"),

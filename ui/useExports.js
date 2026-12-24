@@ -37,6 +37,12 @@ export function useExports(onRetired) {
     } catch (e) {
       if (e.cancelled || e.queued) patch(id, { state: "cancelled" });
       else if (e.crashed) dismiss(id);
+      // The banner explains the loss. This says only what became of the file.
+      else if (e.lost)
+        patch(id, {
+          state: "failed",
+          error: "The connection was lost. No file was changed.",
+        });
       else patch(id, { state: "failed", error: e.message });
       if (e.retired) retired.current(db, name, e);
     }

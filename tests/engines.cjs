@@ -199,3 +199,35 @@ test("saved profiles reopen without a stored password", async () => {
   assert.equal(url.password, "");
   assert.equal(url.searchParams.get("sslmode"), "require");
 });
+
+test("read only is off unless chosen, and older profiles load unchanged", async () => {
+  const { connection, engines, storedProfiles, testConnection } = await load();
+  const file = {
+    id: "db-r",
+    name: "Ledger",
+    engine: "SQLite",
+    path: process.platform === "win32" ? "C:/data/a.db" : "/tmp/a.db",
+  };
+  assert.deepEqual(storedProfiles([file]), [file]);
+  assert.deepEqual(storedProfiles([{ ...file, readOnly: true }]), [
+    { ...file, readOnly: true },
+  ]);
+  for (const readOnly of [false, "true", 1, null])
+    assert.deepEqual(storedProfiles([{ ...file, readOnly }]), [file]);
+  // An in-memory database starts empty, so read only cannot apply to it.
+  const memory = { ...file, path: ":memory:" };
+  assert.deepEqual(storedProfiles([{ ...memory, readOnly: true }]), [memory]);
+
+  const input = fields();
+  const make = () => connection(input, engines[1], null, false, false).profile;
+  assert.equal("readOnly" in make(), false);
+  input.set("readOnly", "on");
+  assert.equal(make().readOnly, true);
+  const sent = [];
+  const call = async (op, args) => {
+    sent.push([op, args.readOnly]);
+    return { data: { version: "v" }, ms: 1 };
+  };
+  await testConnection(call, { profile: make(), url: "" });
+  assert.deepEqual(sent[0], ["test", true]);
+});

@@ -8,7 +8,8 @@ import "./review.css";
 import { contained } from "./Boundary";
 
 // Export choices for a table, or for a query result when `sql` is given.
-// `part` saves the rows already loaded as CSV; `all` streams every row.
+// `part` saves the rows already loaded as CSV; `all` streams every row, which
+// `blocked` turns off with the reason.
 function ExportTableDialog({
   name,
   connection,
@@ -16,6 +17,7 @@ function ExportTableDialog({
   sql,
   loaded,
   truncated,
+  blocked,
   part,
   all,
   close,
@@ -54,7 +56,9 @@ function ExportTableDialog({
         {repeat && (
           <small>{exportFormats.find((f) => f.id === format).note}</small>
         )}
-        {!query ? (
+        {blocked ? (
+          <p>{blocked}</p>
+        ) : !query ? (
           <p>
             Export table reads every matching row in database order and ignores
             page search and header sorting. The connection is busy until it
@@ -90,7 +94,7 @@ function ExportTableDialog({
           )}
           <button
             className="primary"
-            disabled={!repeat}
+            disabled={!repeat || !!blocked}
             onClick={() => {
               save("exportFormat", format);
               all(format);

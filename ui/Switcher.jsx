@@ -2,6 +2,7 @@ import React, { useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, Plus, Check } from "lucide-react";
 import { address, locationFor } from "./navigation.mjs";
 import { EngineLogo } from "./Brand";
+import { ConnectionTags } from "./ConnectionTags";
 export function Switcher({ profiles, profile, lastTitle, add, choose }) {
   const [shown, set] = useState(false);
   const box = useRef(null);
@@ -42,9 +43,14 @@ export function Switcher({ profiles, profile, lastTitle, add, choose }) {
         <span className="connection-text">
           <span>{profile.name}</span>
           <small>
-            {profile.tables ? locationFor(profile) : "Disconnected"}
+            {profile.tables
+              ? locationFor(profile)
+              : profile.lost
+                ? "Connection lost"
+                : "Disconnected"}
           </small>
         </span>
+        <ConnectionTags profile={profile} />
         <ChevronDown size={14} />
       </button>
       {shown && (

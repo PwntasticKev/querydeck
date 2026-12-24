@@ -21,6 +21,14 @@ export function metadataQueue(
       // asked again on every keystroke.
       entry.failed = now();
       console.warn("Could not load completion details", error.message);
+      if (error.lost || error.retired) {
+        // The session is gone, so nothing still waiting can be answered.
+        for (const next of waiting) {
+          next.failed = entry.failed;
+          next.settle(undefined);
+        }
+        waiting = [];
+      }
     }
     running = false;
     entry.settle(entry.value);

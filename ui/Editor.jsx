@@ -18,6 +18,9 @@ import { reviewReason } from "./manual.mjs";
 import { completionExtension, finishWord } from "./completionSource.mjs";
 import { visibleState } from "./transaction.mjs";
 import Review from "./Review";
+import { dangers } from "./danger.mjs";
+import { isProduction } from "./safety.mjs";
+import { ConnectionTags } from "./ConnectionTags";
 import { basicSetup } from "codemirror";
 import { Decoration, EditorView, keymap } from "@codemirror/view";
 import { sql, SQLite, PostgreSQL, MySQL } from "@codemirror/lang-sql";
@@ -124,6 +127,8 @@ const metadata = new Compartment();
 const dialects = { SQLite, PostgreSQL, MySQL };
 // What the session of each mounted editor is doing, for completion.
 const sessions = new WeakMap();
+// The catalog each connection has now. None once its session has ended.
+const catalogs = new Map();
 // A details query can fail on older servers, and PostgreSQL would then abort
 // the user's open transaction. Leave the session alone while one may be open.
 function canReadKeys(view) {
@@ -136,7 +141,11 @@ function build(tables, engine, db) {
     engine,
     tables,
     canReadKeys,
-    request: async (op, args) => (await call(op, { db, ...args })).data,
+    async request(op, args) {
+      // Typing must not send lookups into a session that is gone.
+      if (catalogs.get(db) !== tables) throw new Error("Not connected.");
+      return (await call(op, { db, ...args })).data;
+    },
   });
 }
 export function Editor({
@@ -171,6 +180,7 @@ export function Editor({
   // Cached per catalog array, engine and connection: switching tabs or
   // re-rendering on keystrokes reuses it; a catalog refresh rebuilds it.
   const schema = schemaExtension(tables, profile.engine, tab.db, build);
+  catalogs.set(tab.db, tables);
   const box = useRef(),
     view = useRef();
   const session = useRef();
@@ -283,11 +293,15 @@ export function Editor({
     }
     if (!text.trim()) return;
     // Run current is a deliberate, single-statement chord: skip the review.
-    const reason = mode === "current" && !reviewed ? null : reviewReason(text);
+    // Not on production, where a caret one line off can reach live data.
+    const production = isProduction(profile);
+    const direct = mode === "current" && !reviewed && !production;
+    const reason = direct ? null : reviewReason(text);
     if (!reason) return onRun(text);
     const pending = {
       reason,
       text,
+      dangers: production ? dangers(text, profile.engine) : [],
       label: current
         ? "Current statement"
         : selected
@@ -360,7 +374,7 @@ export function Editor({
         }}
       >
         <div className="tools">
-          {profile.retired ? (
+          {profile.retired && !profile.lost ? (
             <button className="primary" onClick={onReconnect}>
               Reconnect
             </button>
@@ -387,7 +401,7 @@ export function Editor({
               selected={selected}
               run={run}
               busy={tab.busy}
-              disabled={tab.busy || !tab.sql.trim()}
+              disabled={tab.busy || !tab.sql.trim() || !!profile.lost}
             />
           )}
           <div className="tool-group" role="group" aria-label="Editor tools">
@@ -420,6 +434,7 @@ export function Editor({
             <span className="wide">{profile.engine}</span>
             <span className="narrow">{profile.name}</span>
           </span>
+          <ConnectionTags profile={profile} />
         </div>
         <div className="editor-body">
           <div

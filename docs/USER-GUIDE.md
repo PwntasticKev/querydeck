@@ -51,7 +51,7 @@ Open QueryDeck.app. The Storefront SQLite database lives in memory and resets ev
 - Open Settings from the sidebar gear or press Cmd/Ctrl + comma. Choose a theme, accent, interface font and zoom, or open Your profile to personalize the sidebar avatar. SQL editor settings include a live preview, minimap, wrapping and formatting options. Fonts must be installed locally. In Shortcuts, click a binding and press a new combination, or clear or reset it. Preferences are saved on this device. The shortcuts below are the defaults.
 - Use Command on macOS or Ctrl on Windows with T for a new query, W to close, 1 through 9 to switch tabs and period to request cancellation. Dialogs and inline editors take precedence. On narrow windows, Escape closes the sidebar after clearing any search.
 - Command+Enter on macOS or Ctrl+Enter on Windows runs selected SQL or the entire editor when nothing is selected. Ordinary single SELECTs run directly. Writes, batches and ambiguous statements prompt for review. Check the target and full text. This heuristic cannot guarantee that a SELECT is safe. SQL executes as written, including destructive statements. A script shows its last result. Earlier writes can persist if a later statement fails. Use explicit transactions when needed.
-- Command+Shift+Enter or Ctrl+Shift+Enter runs the statement at the text caret, including just after its semicolon or trailing spaces. A selection spanning multiple statements is rejected by this shortcut. Run options also lets you run the whole script even when text is selected. The confirmation shows the scope and exact SQL.
+- Command+Shift+Enter or Ctrl+Shift+Enter runs the statement at the text caret, including just after its semicolon or trailing spaces. It skips the review, except on [production connections](#production-connections). A selection spanning multiple statements is rejected by this shortcut. Run options also lets you run the whole script even when text is selected. The confirmation shows the scope and exact SQL.
 - Open SQL outline to filter statements and top-level clauses. Click a statement to select its SQL or a clause to move the cursor. The outline follows the cursor. Automatic targeting uses the editor dialect and is limited to 131,072 UTF-16 code units, 300 statements and 1,200 clauses. For procedural scripts or unclear boundaries, select the intended SQL manually.
 - Choose Explain plan under Run options for a single plain SELECT in the selection or at the cursor. The read-only grid shows native EXPLAIN output (EXPLAIN QUERY PLAN for SQLite). QueryDeck never adds ANALYZE. Planning can still take locks or evaluate expressions. Use trusted SQL and a least-privilege database role.
 - Click a row number to select the full row in any result or table, or click any cell in a read-only result. Shift-click extends to a range, Cmd/Ctrl-click adds or removes a row, and Cmd/Ctrl+A or the button above the row numbers selects every row the filter shows, including query rows on other pages. Cmd/Ctrl+C copies the selection as TSV with headings. Escape clears it.
@@ -81,6 +81,33 @@ See [workflow review and measurements](../FINDINGS.md) and the [proposed Claude 
 Right-click a connected profile and choose New query to start on another database. Existing tabs keep their targets. Test connection opens a separate short-lived session, checks version and catalog access, then closes it. It does not save a profile, create a missing SQLite file or test write permissions.
 
 For Amazon RDS, choose PostgreSQL, MySQL or MariaDB and select Amazon RDS. For Aurora, choose the matching PostgreSQL or MySQL preset. Enter the endpoint hostname without a protocol or port, then the port, database, user and password. Use a writer endpoint for edits. Choose the trusted RDS CA bundle in PEM format if the default roots do not cover the server. QueryDeck saves its absolute path with the profile. Test before choosing Connect. For a private endpoint, connect through an SSH server in the same network (see below). There is no IAM token generation.
+
+## Read only connections
+
+Check Read only when you add or edit a connection to refuse changes on it. It is off by default and existing connections keep working as before. A Read only label shows beside the connection and in the editor bar. Insert row, Add column, cell edits, Paste, Import data, Edit table, Truncate and Delete are turned off, and pointing at a disabled button gives the reason. To make changes, disconnect, choose Edit connection and clear the box.
+
+QueryDeck checks each script before sending it and refuses statements that are not known to be reads, as well as statements that would turn the setting off. The database then applies its own limit:
+
+- SQLite opens the file without write access, so the file and any file you attach cannot be changed. The file must already exist. A database that needs recovery after a crash has to be opened once without Read only. An in-memory database cannot be read only.
+- PostgreSQL uses read only transactions for the session. The server refuses changes to rows and tables, including those made inside a query. A function that acts outside the transaction can still have effects, such as one that ends another session, writes a server file or connects to another database.
+- MySQL uses read only transactions for the session. The server refuses changes to rows and tables. Stored procedures and executable comments are refused by QueryDeck. A SELECT can still take locks with FOR UPDATE, and a function can still have effects outside the transaction.
+
+QueryDeck does not connect if the server does not confirm the setting. Read only guards against mistakes. It is not a security boundary, and SQL written to get around it may succeed. To be certain, sign in with a database role that cannot write. Compatible servers such as MariaDB, CockroachDB and Aurora have not been tested with it.
+
+## Production connections
+
+Set Environment to Production to have writes reviewed more strictly. The review names the connection and its environment and the button reads Run on production. If the SQL contains UPDATE or DELETE without WHERE, DROP, TRUNCATE or an ALTER that drops something, type the connection name to continue.
+
+Run current statement normally skips the review. On production it does not, because a cursor one line off is enough to run the wrong statement on live data. A single plain SELECT still runs directly. Other connections are unchanged. A cell edit still saves on Enter, since it changes one row and checks the original value first. The review reads the SQL text, so it cannot see what a function or trigger does, or that a WHERE matches every row.
+
+## When a connection is lost
+
+Sleep, a VPN change or a server timeout can end a session. QueryDeck notices on the next request and says that the connection was lost. A session unused for 30 seconds is checked first, so your SQL is not sent into a connection that is already gone.
+
+- Drafts, table pages and earlier results stay open. Changes are turned off until you reconnect.
+- The message says whether your statement was sent. If it was, it may have completed, so check the data before running it again. QueryDeck never repeats a statement for you.
+- If a transaction was open, the message says it was lost. The server rolls back its uncommitted changes. If the connection ended during a commit, check whether the changes were saved.
+- Reconnect opens a new session with the password you entered earlier in this run, which is held in memory and never saved. If the server refuses it, the connection dialog asks again. If the server cannot be reached, the reason is shown and you can retry. Session settings, temporary tables and a schema chosen with SET or USE are not restored.
 
 ## Connect through SSH
 

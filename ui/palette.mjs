@@ -117,7 +117,7 @@ export function connectionItems(profiles, current) {
       engine: p.provider ?? p.engine,
       detail: [
         environmentLabel(p.environment),
-        p.tables ? "Connected" : "Disconnected",
+        p.tables ? "Connected" : p.lost ? "Connection lost" : "Disconnected",
         address(p),
       ]
         .filter(Boolean)

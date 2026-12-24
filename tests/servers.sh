@@ -61,6 +61,8 @@ done
 grep -q 'ready for connections' "$work/mysql.log"
 perl -e 'alarm 75; exec @ARGV' cargo test --offline --locked -j 4 --test servers -- --ignored
 perl -e 'alarm 120; exec @ARGV' cargo test --offline --locked -j 4 --test export_servers -- --ignored
+# Read only sessions and lost connections, against the same servers.
+perl -e 'alarm 75; exec @ARGV' cargo test --offline --locked -j 4 --test connection_servers -- --ignored
 # The same databases through a disposable loopback SSH server.
 perl -e 'alarm 120; exec @ARGV' cargo test --offline --locked -j 4 --test ssh_tunnel -- --ignored
 

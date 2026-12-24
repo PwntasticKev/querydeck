@@ -24,7 +24,7 @@ export function useTransactions({
 }) {
   function store(db, transaction) {
     setProfiles((list) =>
-      list.map((p) => (p.id === db ? { ...p, transaction } : p)),
+      list.map((p) => (p.id === db && !p.lost ? { ...p, transaction } : p)),
     );
   }
   async function track(db) {
@@ -52,6 +52,7 @@ export function useTransactions({
           const { data } = await call("endtransaction", { db, commit });
           store(db, normalizeState(data.state));
         } catch (e) {
+          if (e.lost) return;
           await track(db);
           return error(e.message);
         }

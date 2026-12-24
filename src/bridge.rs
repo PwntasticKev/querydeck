@@ -16,7 +16,7 @@ use std::{
         mpsc::{Sender, channel},
     },
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 #[derive(Deserialize)]
@@ -29,12 +29,16 @@ enum Action {
         ca: Option<String>,
         #[serde(default)]
         ssh: Option<crate::ssh::Request>,
+        #[serde(default, rename = "readOnly")]
+        read_only: bool,
     },
     Test {
         url: String,
         ca: Option<String>,
         #[serde(default)]
         ssh: Option<crate::ssh::Request>,
+        #[serde(default, rename = "readOnly")]
+        read_only: bool,
     },
     /// Reads an SSH server's host keys so the user can compare fingerprints.
     /// Nothing is trusted or stored here.
@@ -138,6 +142,29 @@ enum Action {
         target: Option<String>,
     },
 }
+impl Action {
+    /// Whether the request belongs to the connection's open session, rather
+    /// than opening one or checking something else.
+    fn uses_session(&self) -> bool {
+        !matches!(
+            self,
+            Self::Open { .. } | Self::Sample | Self::Test { .. } | Self::SshHostKey { .. }
+        )
+    }
+
+    /// Whether running it could have changed something, so losing the reply
+    /// leaves the outcome unknown.
+    fn may_write(&self) -> bool {
+        matches!(
+            self,
+            Self::Query { .. }
+                | Self::Edit { .. }
+                | Self::ApplyRow { .. }
+                | Self::ApplyColumn { .. }
+                | Self::EndTransaction { .. }
+        )
+    }
+}
 #[derive(Deserialize)]
 struct Request {
     id: u64,
@@ -146,15 +173,6 @@ struct Request {
     lease: Option<Arc<()>>,
     #[serde(flatten)]
     action: Action,
-}
-impl Action {
-    /// Needs no open session: starts one, or uses its own.
-    fn standalone(&self) -> bool {
-        matches!(
-            self,
-            Self::Open { .. } | Self::Sample | Self::Test { .. } | Self::SshHostKey { .. }
-        )
-    }
 }
 type Reply = Result<Value, String>;
 const CRASHED: &str = "QueryDeck hit an internal error and closed this connection. The request may have partly completed. Reconnect to continue.";
@@ -327,6 +345,7 @@ mod tests {
             url,
             ca: None,
             ssh: None,
+            read_only: false,
         };
         let free = Canceller::default();
         let handle = |slot: &mut Option<Database>, action| handle(slot, action, &free, 0, &|_| {});
@@ -352,13 +371,18 @@ fn sample() -> Result<Database, String> {
     }
     Ok(db)
 }
-fn test_connection(url: &str, ca: Option<&str>, ssh: Option<crate::ssh::Request>) -> Reply {
+fn test_connection(
+    url: &str,
+    ca: Option<&str>,
+    ssh: Option<crate::ssh::Request>,
+    read_only: bool,
+) -> Reply {
     let path = std::path::Path::new(url);
     if path.is_absolute() && !path.exists() {
         return Err("Choose an existing SQLite file to test. Connect creates a new file.".into());
     }
     // Never swap out the user's live session or create a database on a test.
-    let mut probe = Database::open(url, true, ca, ssh)?;
+    let mut probe = Database::open(url, true, ca, ssh, read_only)?;
     let sql = match &probe {
         Database::Local(_) => "SELECT sqlite_version()",
         Database::Remote(_, _) => "SELECT version()",
@@ -400,14 +424,26 @@ fn handle(
             *slot = Some(sample()?);
             return Ok(Value::Null);
         }
-        Action::Test { url, ca, ssh } => return test_connection(&url, ca.as_deref(), ssh),
+        Action::Test {
+            url,
+            ca,
+            ssh,
+            read_only,
+        } => return test_connection(&url, ca.as_deref(), ssh, read_only),
         Action::Open {
             url,
             existing,
             ca,
             ssh,
+            read_only,
         } => {
-            *slot = Some(Database::open(&url, existing, ca.as_deref(), ssh)?);
+            *slot = Some(Database::open(
+                &url,
+                existing,
+                ca.as_deref(),
+                ssh,
+                read_only,
+            )?);
             return Ok(Value::Null);
         }
         Action::SshHostKey { host, port } => {
@@ -419,6 +455,15 @@ fn handle(
         Action::Panic { secret } => panic!("internal state: {secret}"),
         _ => slot.as_mut().ok_or("Open this connection first.")?,
     };
+    match &action {
+        Action::Query { sql, .. } | Action::ExportQuery { sql, .. } => db.guard_script(sql)?,
+        Action::Edit { .. }
+        | Action::PreviewRow { .. }
+        | Action::ApplyRow { .. }
+        | Action::PreviewColumn { .. }
+        | Action::ApplyColumn { .. } => db.refuse_change()?,
+        _ => {}
+    }
     Ok(match action {
         Action::Scope => json!(db.scope()?),
         Action::Catalog => db.catalog()?.into_json(),
@@ -551,18 +596,65 @@ fn finish(id: u64, start: Instant, result: Reply) -> Value {
         }
     }
 }
+/// Why a request failed when its session is gone, and whether it was sent.
+struct Loss {
+    sent: bool,
+}
+/// Runs one request on the open session. A session that ended is dropped and
+/// reported, never replaced, and the request is never sent again.
+fn on_session(
+    slot: &mut Option<Database>,
+    action: Action,
+    cancel: &Canceller,
+    id: u64,
+    idle: bool,
+    progress: &dyn Fn(u64),
+) -> (Reply, Option<Loss>) {
+    let open = slot.is_some();
+    // Sleep and network changes happen while nothing runs. Asking first means
+    // the user's SQL is not sent into a connection that may not reply.
+    if idle {
+        *slot = slot.take().and_then(Database::answering);
+    } else {
+        *slot = slot.take().filter(Database::seems_open);
+    }
+    if open && slot.is_none() {
+        let error = Err(crate::liveness::NOT_SENT.into());
+        return (error, Some(Loss { sent: false }));
+    }
+    let may_write = action.may_write();
+    match handle(slot, action, cancel, id, progress) {
+        Err(detail) if open && detail != CANCELLED => {
+            *slot = slot.take().and_then(Database::surviving);
+            if slot.is_some() {
+                return (Err(detail), None);
+            }
+            let error = crate::liveness::lost(may_write, &detail);
+            (Err(error), Some(Loss { sent: true }))
+        }
+        result => (result, None),
+    }
+}
 fn serve(
     first: Request,
     rest: impl Iterator<Item = Request>,
     cancel: &Canceller,
+    idle_check: Duration,
     reply: impl Fn(Value),
 ) {
     let mut slot = None;
+    // Set by a panic until another session opens. Independent of `gone`: a
+    // crash is QueryDeck's own failure, a loss is the server's or network's.
     let mut crashed = false;
+    // Set from the loss of a session until another one opens, so requests
+    // that were waiting behind the failed one say what happened too.
+    let mut gone = false;
+    // Wall time, because some monotonic clocks stop while a laptop sleeps.
+    let mut used = SystemTime::now();
     for request in std::iter::once(first).chain(rest) {
         let start = Instant::now();
         let id = request.id;
-        if crashed && !request.action.standalone() {
+        if crashed && request.action.uses_session() {
             cancel.forget(id);
             drop(request.lease);
             reply(json!({"id":id,"error":LOST,"retired":true}));
@@ -571,7 +663,21 @@ fn serve(
         let answer = crash::contain(|| {
             let reopens = matches!(request.action, Action::Open { .. } | Action::Sample);
             let progress = |rows: u64| reply(json!({"id":id,"progress":{"rows":rows}}));
-            let result = handle(&mut slot, request.action, cancel, id, &progress);
+            let (result, loss) = if !request.action.uses_session() {
+                let result = handle(&mut slot, request.action, cancel, id, &progress);
+                (result, None)
+            } else if gone {
+                let error = Err(crate::liveness::NOT_SENT.into());
+                (error, Some(Loss { sent: false }))
+            } else {
+                let idle = used.elapsed().map_or(true, |time| time >= idle_check);
+                on_session(&mut slot, request.action, cancel, id, idle, &progress)
+            };
+            used = SystemTime::now();
+            gone = slot.is_none() && (gone || loss.is_some());
+            if loss.is_some() {
+                cancel.attach(None);
+            }
             let retired = cancel.retired();
             if retired {
                 slot = None;
@@ -583,7 +689,10 @@ fn serve(
             cancel.forget(id);
             drop(request.lease);
             let mut response = finish(id, start, result);
-            if retired {
+            // A lost session needs no retiring, and is reported only as lost.
+            if let Some(Loss { sent }) = loss {
+                response["lost"] = json!({"sent":sent});
+            } else if retired {
                 response["retired"] = json!(true);
             }
             response
@@ -599,16 +708,33 @@ fn serve(
                 let _ = crash::contain(|| drop(slot.take()));
                 cancel.abandon(id);
                 crashed = true;
+                gone = false;
                 reply(json!({"id":id,"error":CRASHED,"retired":true,"crashed":place}))
             }
         }
     }
 }
-#[derive(Default)]
+/// A session unused for this long is asked for a reply before the next
+/// request. Shorter pauses skip the extra round trip.
+const IDLE_CHECK: Duration = Duration::from_secs(30);
 pub struct Bridge {
     workers: HashMap<String, Worker>,
+    idle_check: Duration,
+}
+impl Default for Bridge {
+    fn default() -> Self {
+        Self::checking_after(IDLE_CHECK)
+    }
 }
 impl Bridge {
+    /// Tests use a short pause to stand in for a laptop that slept.
+    pub fn checking_after(idle_check: Duration) -> Self {
+        Self {
+            workers: HashMap::new(),
+            idle_check,
+        }
+    }
+
     pub fn dispatch(&mut self, raw: &str, reply: impl Fn(Value) + Send + 'static) {
         self.dispatch_with_destination(raw, None, reply)
     }
@@ -680,7 +806,7 @@ impl Bridge {
             };
             // The worker's thread is gone. Only a new session can replace it.
             self.workers.remove(&unsent.0.db);
-            if !unsent.0.action.standalone() {
+            if unsent.0.action.uses_session() {
                 // Where it stopped is unknown, but the page still has to hear.
                 reply(json!({"id":id,"error":LOST,"retired":true,"crashed":""}));
                 return;
@@ -701,6 +827,7 @@ impl Bridge {
             cancel: Arc::clone(&cancel),
         };
         self.workers.insert(req.db.clone(), worker);
-        thread::spawn(move || serve(req, rx.into_iter(), &cancel, reply));
+        let idle_check = self.idle_check;
+        thread::spawn(move || serve(req, rx.into_iter(), &cancel, idle_check, reply));
     }
 }

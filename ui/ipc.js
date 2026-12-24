@@ -30,6 +30,7 @@ window.receive = (reply) => {
       Object.assign(new Error(reply.error), {
         retired: reply.retired === true,
         crashed: reply.crashed !== undefined,
+        lost: reply.lost,
       }),
     );
   else job.resolve(reply);
@@ -42,6 +43,8 @@ export const crashes = new EventTarget();
 // transaction. Listeners re-check the session once each one settles.
 export const writes = new EventTarget();
 const writeOps = new Set(["edit", "applyrow", "applycolumn"]);
+// Any request can be the one that finds its session gone.
+export const losses = new EventTarget();
 export function call(op, args = {}, onStart, onProgress) {
   const id = ++serial;
   onStart?.(id);
@@ -53,6 +56,12 @@ export function call(op, args = {}, onStart, onProgress) {
       pending.delete(id);
       reject(e);
     }
+  });
+  reply.catch(({ lost, message }) => {
+    if (!lost) return;
+    const { db, sql, commit } = args;
+    const detail = { op, db, sql, commit, message, sent: lost.sent };
+    losses.dispatchEvent(new CustomEvent("lost", { detail }));
   });
   if (writeOps.has(op))
     reply

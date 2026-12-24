@@ -55,6 +55,7 @@ export function connection(fields, provider, id, rds, onWindows = windows) {
       project: fields.get("project"),
       environment: fields.get("environment"),
     }),
+    ...(fields.has("readOnly") ? { readOnly: true } : {}),
   };
   const name = fields.get("name").trim();
   if (engine === "SQLite") {
@@ -111,6 +112,7 @@ export async function testConnection(call, { profile, url, secret }) {
       url,
       ca: profile.ca,
       ssh: sshRequest(profile.ssh, secret),
+      readOnly: !!profile.readOnly,
     });
     if (typeof data?.version !== "string" || !Number.isFinite(ms))
       throw new Error("Test returned an unexpected response.");
@@ -137,6 +139,7 @@ function storedProfile(record) {
     ca,
     rds,
     ssh,
+    readOnly,
   } = record;
   if (
     ![id, name].every((value) => typeof value === "string" && value.trim()) ||
@@ -155,6 +158,8 @@ function storedProfile(record) {
     engine,
     ...(provider ? { provider } : {}),
     ...projectFields(record),
+    // Stored only when on, so older profiles load unchanged and writable.
+    ...(readOnly === true && path !== ":memory:" ? { readOnly } : {}),
   };
   if (engine === "SQLite") {
     if (

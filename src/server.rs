@@ -12,6 +12,11 @@ use tokio_postgres::{
 use url::Url;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
+// Ask the operating system to notice a network that went away while a session
+// is idle or waiting for a reply, instead of after its default two hours.
+const KEEPALIVE_IDLE: Duration = Duration::from_secs(30);
+const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(10);
+const KEEPALIVE_PROBES: u32 = 3;
 const MAX_BUNDLE_BYTES: u64 = 4 * 1024 * 1024;
 pub(crate) const LOCAL_ONLY: &str = "Disabling TLS is only supported on localhost.";
 const CONFLICT: &str = "No change saved. Refresh the row and check its current value.";
@@ -34,6 +39,20 @@ impl Server {
             }
             "mysql" => connect_mysql(parsed, ca, ssh).map(|c| Self::Mysql(Box::new(c))),
             _ => Err("Use a PostgreSQL or MySQL URL.".into()),
+        }
+    }
+
+    pub(crate) fn read_only(&self) -> bool {
+        match self {
+            Self::Postgres(pg) => pg.read_only,
+            Self::Mysql(my) => my.read_only,
+        }
+    }
+
+    pub(crate) fn set_read_only(&mut self) {
+        match self {
+            Self::Postgres(pg) => pg.read_only = true,
+            Self::Mysql(my) => my.read_only = true,
         }
     }
 
@@ -190,7 +209,11 @@ fn connect_pg(
         None => None,
     };
     let mut config = pg_config(&url)?;
-    config.connect_timeout(TIMEOUT);
+    config
+        .connect_timeout(TIMEOUT)
+        .keepalives_idle(KEEPALIVE_IDLE)
+        .keepalives_interval(KEEPALIVE_INTERVAL)
+        .keepalives_retries(KEEPALIVE_PROBES);
     if config.get_ssl_mode() == SslMode::Disable {
         if config.get_hosts().is_empty()
             || !config
@@ -251,7 +274,13 @@ fn connect_mysql(
     let builder = OptsBuilder::from_opts(opts)
         .prefer_socket(false)
         .tcp_connect_timeout(Some(TIMEOUT))
+        .tcp_keepalive_time_ms(Some(KEEPALIVE_IDLE.as_millis() as u32))
         .ssl_opts(ssl);
+    // Windows does not let the driver choose these two.
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .tcp_keepalive_probe_interval_secs(Some(KEEPALIVE_INTERVAL.as_secs() as u32))
+        .tcp_keepalive_probe_count(Some(KEEPALIVE_PROBES));
     let Some(ssh) = ssh else {
         return crate::mysql_reach::connect(builder, &host, port, !tls, TIMEOUT);
     };
