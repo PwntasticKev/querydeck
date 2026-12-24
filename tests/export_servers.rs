@@ -5,10 +5,15 @@ use serde_json::{Value, json};
 use std::{
     env, fs,
     path::{Path, PathBuf},
-    sync::mpsc::{Receiver, Sender, channel},
+    sync::{
+        atomic::{AtomicU32, Ordering},
+        mpsc::{Receiver, Sender, channel},
+    },
     time::Duration,
 };
 
+/// Tests run side by side, so every session gets its own folder.
+static FOLDERS: AtomicU32 = AtomicU32::new(0);
 const WAIT: Duration = Duration::from_secs(20);
 /// Quotes, backslashes, a line break, a carriage return and Unicode.
 const TRICKY: &str = "o'k \\' \\ \"q\" 東京\n\r;";
@@ -23,19 +28,26 @@ struct Session {
 
 impl Session {
     fn open(engine: &'static str) -> Self {
-        let read = |name: &str| env::var(name).unwrap();
         let user = if engine == "mysql" {
             "root"
         } else {
             "postgres"
         };
+        Self::open_as(engine, user)
+    }
+
+    fn open_as(engine: &'static str, user: &str) -> Self {
+        let read = |name: &str| env::var(name).unwrap();
         let url = format!(
             "{engine}://{user}:{}@127.0.0.1:{}/strata_test?sslmode=disable",
             read("STRATA_TEST_PASSWORD"),
             read(&format!("STRATA_{engine}_PORT"))
         );
-        let folder =
-            env::temp_dir().join(format!("querydeck-export-{engine}-{}", std::process::id()));
+        let folder = env::temp_dir().join(format!(
+            "querydeck-export-{engine}-{}-{}",
+            std::process::id(),
+            FOLDERS.fetch_add(1, Ordering::Relaxed)
+        ));
         let _ = fs::remove_dir_all(&folder);
         fs::create_dir_all(&folder).unwrap();
         let mut session = Self {
@@ -451,4 +463,88 @@ fn mysql_exports_are_exact_read_only_and_cancellable() {
     my.sql("DROP FUNCTION bump");
     my.sql("DROP TABLE kinds");
     my.sql("DROP TABLE many");
+}
+
+/// The guard must hold where QueryDeck cannot see the transaction itself.
+#[test]
+#[ignore = "run tests/servers.sh to provision disposable local servers"]
+fn mysql_refuses_a_repeat_run_in_a_transaction_it_cannot_see() {
+    let mut root = Session::open("mysql");
+    root.sql("CREATE TABLE hidden (id INTEGER PRIMARY KEY)");
+    root.sql("INSERT INTO hidden VALUES (1)");
+    root.sql("CREATE FUNCTION sneak() RETURNS INT DETERMINISTIC MODIFIES SQL DATA BEGIN INSERT INTO hidden VALUES (-1); RETURN 1; END");
+    let password = env::var("STRATA_TEST_PASSWORD").unwrap();
+    root.sql(&format!("CREATE USER limited IDENTIFIED BY '{password}'"));
+    root.sql("GRANT ALL ON strata_test.* TO limited");
+
+    let mut my = Session::open_as("mysql", "limited");
+    let path = my.folder.join("kept.csv");
+    fs::write(&path, "previous").unwrap();
+    let export = |sql: &str| json!({"op":"exportquery","sql":sql,"format":"csv"});
+    let settings = "SELECT @@session.transaction_read_only, @@session.transaction_isolation, @@session.autocommit";
+    let before = my.sql(settings);
+    assert_eq!(before[0][0], "0");
+
+    // No transaction: reads work, a hidden write does not, and the session
+    // can write again afterwards.
+    assert_eq!(my.state(), "unknown");
+    assert!(my.read(export("select id from hidden")).contains("\"1\""));
+    let refused = my.call(export("select sneak()"), Some(&path));
+    let error = refused["error"].as_str().unwrap();
+    assert!(error.contains("READ ONLY"), "{refused}");
+    assert_eq!(my.sql(settings), before);
+    my.sql("INSERT INTO hidden VALUES (2)");
+    // No one-time limit is left for the next transaction either.
+    assert!(my.read(export("select id from hidden")).contains("\"2\""));
+    my.sql("BEGIN");
+    my.sql("INSERT INTO hidden VALUES (3)");
+
+    // An open transaction with pending work, then one that has not touched a
+    // table yet, then a writable one in a session that is otherwise read only.
+    let refuse = |my: &mut Session| {
+        for sql in ["select sneak()", "select id from hidden"] {
+            let refused = my.call(export(sql), Some(&path));
+            let error = refused["error"].as_str().unwrap();
+            assert!(error.contains("open transaction"), "{refused}");
+            assert_eq!(fs::read_to_string(&path).unwrap(), "previous");
+            assert_eq!(fs::read_dir(&my.folder).unwrap().count(), 1);
+        }
+    };
+    assert_eq!(my.state(), "unknown");
+    refuse(&mut my);
+    assert_eq!(my.sql(settings), before);
+    my.sql("INSERT INTO hidden VALUES (4)");
+    let count = "SELECT count(*) FROM hidden";
+    assert_eq!(root.sql(count), json!([["2"]]), "nothing was committed");
+    my.sql("ROLLBACK");
+    assert_eq!(my.sql(count), json!([["2"]]), "nothing was committed");
+
+    my.sql("BEGIN");
+    refuse(&mut my);
+    my.sql("INSERT INTO hidden VALUES (5)");
+    my.sql("ROLLBACK");
+    assert_eq!(my.sql(count), json!([["2"]]), "the transaction was kept");
+
+    my.sql("SET SESSION TRANSACTION READ ONLY");
+    assert!(my.read(export("select id from hidden")).contains("\"2\""));
+    my.sql("START TRANSACTION READ WRITE");
+    refuse(&mut my);
+    my.sql("INSERT INTO hidden VALUES (6)");
+    my.sql("COMMIT");
+    assert_eq!(my.sql(settings)[0][0], "1", "the user's own setting stays");
+    my.sql("SET SESSION TRANSACTION READ WRITE");
+    assert_eq!(my.sql(count), json!([["3"]]));
+
+    // The same untouched transaction is reported as none with full access.
+    root.sql("BEGIN");
+    assert_eq!(root.state(), "none");
+    let refused = root.call(export("select sneak()"), Some(&path));
+    let error = refused["error"].as_str().unwrap();
+    assert!(error.contains("open transaction"), "{refused}");
+    root.sql("ROLLBACK");
+    assert_eq!(root.sql(count), json!([["3"]]));
+
+    root.sql("DROP USER limited");
+    root.sql("DROP FUNCTION sneak");
+    root.sql("DROP TABLE hidden");
 }

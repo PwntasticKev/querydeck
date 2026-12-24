@@ -15,7 +15,8 @@
 //!   so a cancel or an error cannot abort the open transaction.
 //! - MySQL makes the session read only for that statement. That setting has no
 //!   effect inside an open transaction and MySQL has no equivalent of the
-//!   PostgreSQL savepoint, so there the export is refused.
+//!   PostgreSQL savepoint, so there the export is refused. QueryDeck cannot
+//!   always see an open transaction, so the server is asked every time.
 //!
 //! `export_format` describes how values are written.
 use crate::browse::Dialect;
@@ -40,6 +41,12 @@ const BAD_PATH: &str = "Choose a file name in an existing folder.";
 const NOT_A_READ: &str = "Only a single plain SELECT can run again for a full export.";
 const PG_FAILED: &str = "Roll back the failed transaction before exporting.";
 const MYSQL_OPEN: &str = "Commit or roll back the open transaction first. MySQL cannot limit a repeated query to reading inside one.";
+/// Without SESSION this covers only the next transaction. MySQL rejects it
+/// with error 1568 inside an active one, even one that has not touched a table
+/// or that performance_schema does not let QueryDeck see, and leaves that
+/// transaction alone.
+const MYSQL_ASK: &str = "SET TRANSACTION READ ONLY";
+const MYSQL_ACTIVE: &str = "ERROR 1568 ";
 /// Used when a query's rows have no verified source table.
 const UNNAMED: &str = "table_name";
 /// The message SQLite itself gives for an interrupted statement.
@@ -579,10 +586,12 @@ impl Database {
         query: bool,
         work: impl FnOnce(&mut Self) -> Result<T>,
     ) -> Result<T> {
-        let (begin, end) = match self.dialect() {
+        let (begin, end): (&[&str], _) = match self.dialect() {
             Dialect::Sqlite => return work(self),
             Dialect::Mysql if !query => return work(self),
             Dialect::Mysql => {
+                // With autocommit off the export would itself open a read-only
+                // transaction and leave it behind, which MYSQL_ASK allows.
                 if self.transaction()? == Transaction::Open {
                     return Err(MYSQL_OPEN.into());
                 }
@@ -594,29 +603,45 @@ impl Database {
                     .iter()
                     .any(|row| row[1].as_deref() == Some("ON"))
                 {
-                    return work(self);
+                    // The open transaction can still be a writable one.
+                    (&[MYSQL_ASK], None)
+                } else {
+                    // Outside a transaction the last statement also clears
+                    // what MYSQL_ASK set.
+                    (
+                        &[MYSQL_ASK, "SET SESSION TRANSACTION READ ONLY"],
+                        Some("SET SESSION TRANSACTION READ WRITE"),
+                    )
                 }
-                (
-                    "SET SESSION TRANSACTION READ ONLY",
-                    "SET SESSION TRANSACTION READ WRITE",
-                )
             }
             Dialect::Postgres => match self.transaction()? {
-                Transaction::None => ("BEGIN READ ONLY", "ROLLBACK"),
+                Transaction::None => (&["BEGIN READ ONLY"], Some("ROLLBACK")),
                 Transaction::Open => (
-                    "SAVEPOINT querydeck_export; SET TRANSACTION READ ONLY",
-                    "ROLLBACK TO SAVEPOINT querydeck_export; RELEASE SAVEPOINT querydeck_export",
+                    &["SAVEPOINT querydeck_export; SET TRANSACTION READ ONLY"],
+                    Some(
+                        "ROLLBACK TO SAVEPOINT querydeck_export; RELEASE SAVEPOINT querydeck_export",
+                    ),
                 ),
                 _ => return Err(PG_FAILED.into()),
             },
         };
         // Restore after a failed start too: half of it may have applied.
-        let result = match self.query(begin) {
-            Ok(_) => work(self),
-            Err(e) => Err(e),
-        };
+        let started = begin
+            .iter()
+            .try_for_each(|sql| self.query(sql).map(|_| ()))
+            .map_err(|e| {
+                if e.contains(MYSQL_ACTIVE) {
+                    MYSQL_OPEN.into()
+                } else {
+                    e
+                }
+            });
+        let result = started.and_then(|()| work(self));
         // A cancel sent just as the rows ran out can land here instead.
-        let restored = self.query(end).or_else(|_| self.query(end));
+        let restored = match end {
+            Some(end) => self.query(end).or_else(|_| self.query(end)).map(|_| ()),
+            None => Ok(()),
+        };
         let value = result?;
         restored?;
         Ok(value)
