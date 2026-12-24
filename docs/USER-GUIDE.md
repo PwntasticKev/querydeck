@@ -10,6 +10,7 @@ The full reference for how QueryDeck behaves. For a quick tour, see the [README]
 - The app stores the theme and connection details in the current user's WebView storage. Those details can include names, hosts, ports, usernames, database names, file paths, certificate paths and TLS preferences. Treat this as ordinary local storage, not an encrypted vault. Keep passwords out of profile names and other labels.
 - Passwords, table listings, SQL drafts, history and results are excluded from saved profiles. Drafts and history are session-only. Saving a script or exporting rows writes a file where you choose.
 - Saved profiles start disconnected. Testing or opening a server connection contacts the selected database directly. SQL and credentials for that connection go to that server. Network shares and synced folders follow your operating system's settings. For fully offline use, choose local files or in-memory SQLite.
+- Settings, About keeps a short list of internal errors and slow requests in memory until you quit. It is never sent anywhere. Error messages can quote your data, so QueryDeck stores only its own description of the error, the part of the app and the position in its own code. SQL, values, passwords, hosts, user names and file paths are left out.
 - Signed macOS releases check GitHub at launch and every six hours, download a newer version and install it by themselves the next time you quit. A signed sibling named `QueryDeck Update.app` takes precedence and asks first. You can also pick a local app manually. Windows can install a standalone MSIX offline with prerequisites in place. If you choose an App Installer feed, Windows can contact that feed independently.
 
 The desktop client uses Rust, Wry, React and CodeMirror. The UI communicates with Rust through in-process messages.
@@ -66,6 +67,14 @@ Open QueryDeck.app. The Storefront SQLite database lives in memory and resets ev
 - Column suggestions cover tables and views in the current database or schema, plus subqueries and CTEs whose columns are named. Column names load on first use and are kept until the schema refreshes, so use Refresh schema after another program changes a table. They wait their turn behind a running query on the same connection. On PostgreSQL, foreign key suggestions pause while a transaction is open.
 
 See [workflow review and measurements](../FINDINGS.md) and the [proposed Claude draft handoff](../CLAUDE-INTEGRATION.md). No AI integration is enabled.
+
+## If something stops working
+
+- If the sidebar, tab bar, SQL editor, results or a dialog hits an internal error, only that part is replaced by a message and the rest keeps working. Try again shows it again. Copy details copies a short description without your SQL or data. If the editor fails, your SQL stays in its tab and Copy SQL copies it.
+- If the whole window fails, choose Try again to reopen your saved query tabs and history. Connections need to be opened again, and open transactions on them are rolled back.
+- If QueryDeck could not finish opening your saved tabs, the next launch asks before trying again. Start without restoring opens a fresh window and sets the saved tabs and history aside. Tabs that cannot be restored, such as those whose connection is gone, are set aside as well. Settings, About lists them until you delete them, and Copy SQL copies their queries.
+- If an internal error stops a connection, its running and waiting requests end with a message, its session closes and other connections keep working. The request may have partly completed. Query tabs keep their SQL. Choose Reconnect to continue. Reconnecting Storefront resets its sample data.
+- Settings, About shows the app version, system, web engine and the current connection's database engine, up to 20 recent internal errors and up to 20 requests that took a second or longer, with the action name, time and outcome. Time spent waiting behind another request is not counted. Copy diagnostics copies the page as text for a bug report.
 
 ## Test a connection
 

@@ -96,9 +96,9 @@ pub fn parse_latest(
 
 pub fn latest(platform: Platform) -> Result<Option<Release>, String> {
     // 404 means no published release yet. That is not an error for the person.
-    let Some(body) = curl(API_LATEST, MAX_METADATA_BYTES, None).map(Some).or_else(|e| {
-        if e == NOT_FOUND { Ok(None) } else { Err(e) }
-    })?
+    let Some(body) = curl(API_LATEST, MAX_METADATA_BYTES, None)
+        .map(Some)
+        .or_else(|e| if e == NOT_FOUND { Ok(None) } else { Err(e) })?
     else {
         return Ok(None);
     };
@@ -118,7 +118,9 @@ fn curl_path() -> std::path::PathBuf {
     #[cfg(windows)]
     {
         let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
-        std::path::PathBuf::from(root).join("System32").join("curl.exe")
+        std::path::PathBuf::from(root)
+            .join("System32")
+            .join("curl.exe")
     }
     #[cfg(not(windows))]
     {
@@ -182,7 +184,16 @@ mod tests {
     #[test]
     fn versions_follow_the_update_helper_rules() {
         assert_eq!(parse_version("0.4.12"), Some([0, 4, 12]));
-        for bad in ["", "1.2", "1.2.3.4", "01.2.3", "1.2.x", "1.2.-3", "123456.0.0", "v1.2.3"] {
+        for bad in [
+            "",
+            "1.2",
+            "1.2.3.4",
+            "01.2.3",
+            "1.2.x",
+            "1.2.-3",
+            "123456.0.0",
+            "v1.2.3",
+        ] {
             assert_eq!(parse_version(bad), None, "{bad}");
         }
         assert!(is_newer("0.4.9", "0.4.10"));
@@ -194,7 +205,9 @@ mod tests {
     #[test]
     fn newer_release_maps_to_a_fixed_github_url() {
         let body = feed("v0.4.7", &["QueryDeck-0.4.7-macos.zip", "SHA256SUMS.txt"]);
-        let release = parse_latest(&body, "0.4.0", Platform::MacOs).unwrap().unwrap();
+        let release = parse_latest(&body, "0.4.0", Platform::MacOs)
+            .unwrap()
+            .unwrap();
         assert_eq!(release.version, "0.4.7");
         assert_eq!(
             release.asset_url,
@@ -225,7 +238,13 @@ mod tests {
     #[test]
     fn windows_uses_its_own_asset() {
         let body = feed("v1.0.0", &["QueryDeck-1.0.0-windows-x64.zip"]);
-        let release = parse_latest(&body, "0.4.0", Platform::Windows).unwrap().unwrap();
-        assert!(release.asset_url.ends_with("/v1.0.0/QueryDeck-1.0.0-windows-x64.zip"));
+        let release = parse_latest(&body, "0.4.0", Platform::Windows)
+            .unwrap()
+            .unwrap();
+        assert!(
+            release
+                .asset_url
+                .ends_with("/v1.0.0/QueryDeck-1.0.0-windows-x64.zip")
+        );
     }
 }

@@ -52,6 +52,7 @@ jobs:
           node tests/palette-ui.cjs
           node tests/completion-ui.cjs
           node tests/export-ui.cjs
+          node tests/crash-ui.cjs
       - name: Update helper policy tests
         run: bash macos/test-update.sh
       - if: failure()

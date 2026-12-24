@@ -5,10 +5,11 @@ import { exportFormats, repeatable } from "./exports.mjs";
 import { saved, save } from "./ipc";
 import "./exports.css";
 import "./review.css";
+import { contained } from "./Boundary";
 
 // Export choices for a table, or for a query result when `sql` is given.
 // `part` saves the rows already loaded as CSV; `all` streams every row.
-export function ExportTable({
+function ExportTableDialog({
   name,
   connection,
   browse,
@@ -102,3 +103,4 @@ export function ExportTable({
     </Modal>
   );
 }
+export const ExportTable = contained(ExportTableDialog, "dialog");

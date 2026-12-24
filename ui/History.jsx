@@ -23,6 +23,7 @@ import {
   locationFor,
 } from "./navigation.mjs";
 import "./history.css";
+import { contained } from "./Boundary";
 
 const states = {
   Running: LoaderCircle,
@@ -118,7 +119,7 @@ function Details({ item, pinned, profiles, tabs, record, draft, jump }) {
     </section>
   );
 }
-export default function History({ history, close, ...actions }) {
+function HistoryDialog({ history, close, ...actions }) {
   const [text, setText] = useState(""),
     [db, filter] = useState("all"),
     [status, setStatus] = useState("all"),
@@ -359,3 +360,4 @@ function HistoryMenu({
     </ContextMenu>
   );
 }
+export default contained(HistoryDialog, "dialog");

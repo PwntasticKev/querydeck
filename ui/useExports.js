@@ -4,8 +4,8 @@ import { call, cancelRequest } from "./ipc";
 const running = (job) => job.state === "running" || job.state === "cancelling";
 
 // Exports outlive the tab they started from, so the workspace tracks them.
-// `request` is [op, message] for the bridge. `onRetired` runs when a cancel
-// left the session unusable.
+// `request` is [op, message] for the bridge. `onRetired` runs when the session
+// ended with the export. It alone reports a crash, so none is listed here.
 export function useExports(onRetired) {
   const [jobs, setJobs] = useState([]);
   const serial = useRef(0);
@@ -36,8 +36,9 @@ export function useExports(onRetired) {
       patch(id, { state: "done", rows: data.rows });
     } catch (e) {
       if (e.cancelled || e.queued) patch(id, { state: "cancelled" });
+      else if (e.crashed) dismiss(id);
       else patch(id, { state: "failed", error: e.message });
-      if (e.retired) retired.current(db, e.message);
+      if (e.retired) retired.current(db, name, e);
     }
   }
   async function cancel({ id, db, requestId }) {

@@ -4,11 +4,12 @@ import { Modal } from "./shared";
 import { call } from "./ipc";
 import { schemaWord, switchNotes } from "./schemaSwitch.mjs";
 import "./schemaPicker.css";
+import { contained } from "./Boundary";
 
 // Lists the schemas or databases the session can use and switches the
 // whole session, so every tab on the connection follows.
 // The profile can be removed while the dialog is open.
-export function SchemaPicker(props) {
+function SchemaPickerDialog(props) {
   return props.profile ? <Picker {...props} /> : null;
 }
 
@@ -103,3 +104,4 @@ function Picker({ profile, tabs, close, switched }) {
     </Modal>
   );
 }
+export const SchemaPicker = contained(SchemaPickerDialog, "dialog");

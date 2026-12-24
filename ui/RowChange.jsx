@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Modal } from "./shared";
 import { call } from "./ipc";
 import "./actions.css";
+import { contained } from "./Boundary";
 
 const titles = {
   insert: "Insert row",
@@ -48,7 +49,7 @@ function RowFields({ entries, update, busy }) {
     </div>
   );
 }
-export function RowChange({
+function RowChangeDialog({
   tab,
   connection,
   row,
@@ -205,3 +206,4 @@ export function RowChange({
     </Modal>
   );
 }
+export const RowChange = contained(RowChangeDialog, "dialog");

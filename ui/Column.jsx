@@ -1,8 +1,9 @@
 import React, { useState } from "react";
 import { Modal } from "./shared";
 import { call } from "./ipc";
+import { contained } from "./Boundary";
 
-export function Column({ tab, connection, from, close, refresh }) {
+function ColumnDialog({ tab, connection, from, close, refresh }) {
   const [name, setName] = useState(from ?? "");
   const [type, setType] = useState("text");
   const [preview, review] = useState(null);
@@ -140,3 +141,4 @@ export function EditTable({ target, fields, choose }) {
     </Modal>
   );
 }
+export const Column = contained(ColumnDialog, "dialog");

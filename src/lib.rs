@@ -1,6 +1,7 @@
 use fallible_iterator::FallibleIterator;
 pub mod bridge;
 mod browse;
+mod crash;
 mod details;
 pub mod diagnose;
 pub mod export;
@@ -12,8 +13,8 @@ mod remote_cancel;
 mod row;
 mod schema;
 mod server;
-pub mod ssh;
 mod session;
+pub mod ssh;
 mod table_script;
 pub use export_format::Format as ExportFormat;
 pub use session::Transaction;

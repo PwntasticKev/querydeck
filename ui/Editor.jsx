@@ -200,14 +200,18 @@ export function Editor({
         }),
       ],
       dispatchTransactions(transactions, instance) {
-        instance.update(transactions);
+        try {
+          instance.update(transactions);
+        } finally {
+          // Even when drawing fails, the draft keeps the text just typed.
+          if (transactions.some((tr) => tr.docChanged))
+            onChange(instance.state.doc.toString());
+        }
         if (transactions.some((tr) => tr.selection || tr.docChanged)) {
           setSelected(!instance.state.selection.main.empty);
           const pos = instance.state.selection.main;
           follow((old) => (old === null ? null : pos));
         }
-        if (transactions.some((tr) => tr.docChanged))
-          onChange(instance.state.doc.toString());
       },
     });
     view.current = editor;

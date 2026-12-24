@@ -33,6 +33,7 @@ import {
 } from "./palette.mjs";
 import "./tabTools.css";
 import "./palette.css";
+import { contained } from "./Boundary";
 
 const PAGE = 8;
 const glyphs = { query: SquareTerminal, table: Table2, view: Eye };
@@ -48,7 +49,7 @@ function Glyph({ item }) {
   return <Mark aria-hidden="true" />;
 }
 
-export function CommandPalette({
+function CommandPaletteDialog({
   profile,
   profiles,
   tabs,
@@ -237,3 +238,4 @@ export function CommandPalette({
     </Modal>
   );
 }
+export const CommandPalette = contained(CommandPaletteDialog, "dialog");

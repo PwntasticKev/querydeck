@@ -2,7 +2,7 @@
 mod cancel;
 
 use crate::{
-    Database,
+    Database, crash,
     export::{Source, Watch},
 };
 use cancel::{CANCELLED, Canceller};
@@ -16,7 +16,7 @@ use std::{
         mpsc::{Sender, channel},
     },
     thread,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 #[derive(Deserialize)]
@@ -41,6 +41,12 @@ enum Action {
     SshHostKey {
         host: String,
         port: u16,
+    },
+    /// Exists only while running unit tests, so no build of the app or the
+    /// test fixture can be asked to panic.
+    #[cfg(test)]
+    Panic {
+        secret: String,
     },
     Close,
     /// Out of band: never waits behind the connection's queue.
@@ -141,10 +147,178 @@ struct Request {
     #[serde(flatten)]
     action: Action,
 }
+impl Action {
+    /// Needs no open session: starts one, or uses its own.
+    fn standalone(&self) -> bool {
+        matches!(
+            self,
+            Self::Open { .. } | Self::Sample | Self::Test { .. } | Self::SshHostKey { .. }
+        )
+    }
+}
 type Reply = Result<Value, String>;
+const CRASHED: &str = "QueryDeck hit an internal error and closed this connection. The request may have partly completed. Reconnect to continue.";
+const LOST: &str = "This connection was closed by an internal error. Reconnect to continue.";
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A worker keeps the reply channel of its first request, so one channel
+    /// serves the whole test.
+    struct Host {
+        bridge: Bridge,
+        tx: Sender<Value>,
+        rx: std::sync::mpsc::Receiver<Value>,
+    }
+    impl Host {
+        fn new() -> Self {
+            let (tx, rx) = channel();
+            let bridge = Bridge::default();
+            Self { bridge, tx, rx }
+        }
+        /// Sends the requests and collects their replies by id.
+        fn ask(&mut self, requests: &[Value]) -> HashMap<u64, Value> {
+            for request in requests {
+                let tx = self.tx.clone();
+                self.bridge.dispatch(&request.to_string(), move |v| {
+                    let _ = tx.send(v);
+                });
+            }
+            let wait = std::time::Duration::from_secs(20);
+            let one = |_| self.rx.recv_timeout(wait).expect("a reply to each request");
+            let replies = requests.iter().map(one);
+            replies.map(|v| (v["id"].as_u64().unwrap(), v)).collect()
+        }
+    }
+    fn count(id: u64, db: &str) -> Value {
+        json!({"id":id,"db":db,"op":"query","sql":"select count(*) from customers"})
+    }
+
+    #[test]
+    fn a_panic_answers_every_request_and_spares_other_connections() {
+        let mut host = Host::new();
+        let secret = "select 'hunter2' from vault";
+        let replies = host.ask(&[
+            json!({"id":1,"db":"a","op":"sample"}),
+            json!({"id":2,"db":"b","op":"sample"}),
+            json!({"id":3,"db":"a","op":"panic","secret":secret}),
+            // Already waiting behind the request that panics.
+            count(4, "a"),
+            json!({"id":5,"db":"a","op":"catalog"}),
+            count(6, "b"),
+        ]);
+        let crash = &replies[&3];
+        assert_eq!(crash["error"], CRASHED);
+        assert_eq!(crash["retired"], true);
+        let place = crash["crashed"].as_str().unwrap();
+        assert!(place.starts_with("bridge.rs:"), "{place}");
+        assert!(!crash.to_string().contains("hunter2"));
+        for id in [4, 5] {
+            assert_eq!(replies[&id]["error"], LOST);
+            assert_eq!(replies[&id]["retired"], true);
+            assert_eq!(replies[&id].get("crashed"), None);
+        }
+        assert_eq!(replies[&6]["data"]["rows"][0][0], "48");
+
+        // Later requests fail at once, cancelling included, until it reopens.
+        let replies = host.ask(&[
+            count(7, "a"),
+            json!({"id":8,"db":"a","op":"cancel","requestId":3}),
+        ]);
+        assert_eq!(replies[&7]["error"], LOST);
+        assert_eq!(replies[&8]["data"]["state"], "idle");
+        let replies = host.ask(&[json!({"id":9,"db":"a","op":"sample"}), count(10, "a")]);
+        assert_eq!(replies[&9].get("error"), None);
+        assert_eq!(replies[&10]["data"]["rows"][0][0], "48");
+        // Nothing keeps the connection busy, so it can also be closed.
+        let replies = host.ask(&[json!({"id":11,"db":"a","op":"close"})]);
+        assert_eq!(replies[&11].get("error"), None);
+    }
+
+    #[test]
+    fn a_panic_during_an_export_is_answered_once_and_leaves_no_file() {
+        let folder =
+            std::env::temp_dir().join(format!("querydeck-export-panic-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("out.csv");
+        std::fs::write(&path, "previous").unwrap();
+        let entries = || std::fs::read_dir(&folder).unwrap().count();
+        let mut bridge = Bridge::default();
+        let (tx, rx) = channel::<Value>();
+        // Rows are being written when the first progress reply panics.
+        bridge.dispatch(
+            &json!({"id":1,"db":"a","op":"sample"}).to_string(),
+            move |v| {
+                let progress = v.get("progress").is_some();
+                tx.send(v).unwrap();
+                assert!(!progress, "secret row value");
+            },
+        );
+        let endless = "select a.id from orders a, orders b, orders c, orders d";
+        let export = |id: u64, sql: &str| {
+            json!({"id":id,"db":"a","op":"exportquery","sql":sql,"format":"csv"}).to_string()
+        };
+        bridge.dispatch_with_destination(&export(2, endless), Some(path.clone()), |_| {});
+        // Both wait behind the export that fails.
+        bridge.dispatch_with_destination(&export(3, "select 1"), Some(path.clone()), |_| {});
+        bridge.dispatch(&count(4, "a").to_string(), |_| {});
+        let next = || {
+            rx.recv_timeout(Duration::from_secs(20))
+                .expect("a reply to each request")
+        };
+        assert_eq!(next()["id"], 1);
+        assert!(next()["progress"]["rows"].as_u64().is_some());
+        let crash = next();
+        assert_eq!(crash["id"], 2);
+        assert_eq!(crash["error"], CRASHED);
+        assert_eq!(crash["retired"], true);
+        assert!(crash["crashed"].is_string());
+        assert!(!crash.to_string().contains("secret"));
+        for id in [3, 4] {
+            let reply = next();
+            assert_eq!(reply["id"], id);
+            assert_eq!(reply["error"], LOST);
+            assert_eq!(reply.get("crashed"), None);
+        }
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "previous");
+        assert_eq!(entries(), 1);
+        // The next session can export again.
+        bridge.dispatch(&json!({"id":5,"db":"a","op":"sample"}).to_string(), |_| {});
+        assert_eq!(next().get("error"), None);
+        bridge.dispatch_with_destination(&export(6, "select 1"), Some(path.clone()), |_| {});
+        assert_eq!(next()["data"]["rows"], 1);
+        assert_eq!(entries(), 1);
+        assert!(rx.try_recv().is_err(), "every request is answered once");
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_connection_whose_thread_is_gone_can_be_reopened() {
+        let mut host = Host::new();
+        let dead = || Worker {
+            lease: Arc::new(()),
+            queue: channel().0,
+            cancel: Arc::default(),
+        };
+        host.bridge.workers.insert("a".into(), dead());
+        host.bridge.workers.insert("b".into(), dead());
+        let replies = host.ask(&[count(1, "a")]);
+        assert_eq!(replies[&1]["error"], LOST);
+        assert_eq!(replies[&1]["retired"], true);
+        assert_eq!(replies[&1]["crashed"], "");
+        let sample = json!({"id":2,"db":"b","op":"sample"});
+        let replies = host.ask(&[sample, count(3, "b")]);
+        assert_eq!(replies[&3]["data"]["rows"][0][0], "48");
+    }
+
+    #[test]
+    fn failed_requests_report_how_long_they_took() {
+        let mut host = Host::new();
+        let replies = host.ask(&[json!({"id":1,"db":"a","op":"catalog"})]);
+        assert_eq!(replies[&1]["error"], "Open this connection first.");
+        assert!(replies[&1]["ms"].as_f64().is_some());
+    }
 
     #[test]
     fn test_is_isolated_from_open_session_and_does_not_create_files() {
@@ -241,6 +415,8 @@ fn handle(
             let keys = crate::ssh::scan_host_keys(&programs, host.trim(), port)?;
             return Ok(json!({ "keys": keys }));
         }
+        #[cfg(test)]
+        Action::Panic { secret } => panic!("internal state: {secret}"),
         _ => slot.as_mut().ok_or("Open this connection first.")?,
     };
     Ok(match action {
@@ -370,7 +546,9 @@ fn finish(id: u64, start: Instant, result: Reply) -> Value {
             reply
         }
         Err(error) if error == CANCELLED => json!({"id":id,"error":error,"cancelled":true}),
-        Err(error) => json!({"id":id,"error":error}),
+        Err(error) => {
+            json!({"id":id,"error":error,"ms":start.elapsed().as_secs_f64()*1000.})
+        }
     }
 }
 fn serve(
@@ -380,27 +558,50 @@ fn serve(
     reply: impl Fn(Value),
 ) {
     let mut slot = None;
+    let mut crashed = false;
     for request in std::iter::once(first).chain(rest) {
         let start = Instant::now();
         let id = request.id;
-        let reopens = matches!(request.action, Action::Open { .. } | Action::Sample);
-        let progress = |rows: u64| reply(json!({"id":id,"progress":{"rows":rows}}));
-        let result = handle(&mut slot, request.action, cancel, id, &progress);
-        let retired = cancel.retired();
-        if retired {
-            slot = None;
-            cancel.attach(None);
+        if crashed && !request.action.standalone() {
+            cancel.forget(id);
+            drop(request.lease);
+            reply(json!({"id":id,"error":LOST,"retired":true}));
+            continue;
         }
-        if reopens {
-            cancel.attach(slot.as_ref());
+        let answer = crash::contain(|| {
+            let reopens = matches!(request.action, Action::Open { .. } | Action::Sample);
+            let progress = |rows: u64| reply(json!({"id":id,"progress":{"rows":rows}}));
+            let result = handle(&mut slot, request.action, cancel, id, &progress);
+            let retired = cancel.retired();
+            if retired {
+                slot = None;
+                cancel.attach(None);
+            }
+            if reopens {
+                cancel.attach(slot.as_ref());
+            }
+            cancel.forget(id);
+            drop(request.lease);
+            let mut response = finish(id, start, result);
+            if retired {
+                response["retired"] = json!(true);
+            }
+            response
+        });
+        match answer {
+            Ok(response) => {
+                crashed &= slot.is_none();
+                reply(response)
+            }
+            Err(place) => {
+                // Nothing the panic interrupted can be trusted, so end the
+                // session. Closing it can panic as well.
+                let _ = crash::contain(|| drop(slot.take()));
+                cancel.abandon(id);
+                crashed = true;
+                reply(json!({"id":id,"error":CRASHED,"retired":true,"crashed":place}))
+            }
         }
-        cancel.forget(id);
-        drop(request.lease);
-        let mut response = finish(id, start, result);
-        if retired {
-            response["retired"] = json!(true);
-        }
-        reply(response)
     }
 }
 #[derive(Default)]
@@ -438,9 +639,10 @@ impl Bridge {
             let worker = self.workers.get(&req.db);
             if let Some(send) = worker.and_then(|w| w.cancel.reserve(request_id)) {
                 thread::spawn(move || {
-                    reply(match send() {
-                        Ok(outcome) => json!({"id":req.id,"data":{"state":outcome.label()}}),
-                        Err(error) => json!({"id":req.id,"error":error}),
+                    reply(match crash::contain(send) {
+                        Ok(Ok(outcome)) => json!({"id":req.id,"data":{"state":outcome.label()}}),
+                        Ok(Err(error)) => json!({"id":req.id,"error":error}),
+                        Err(_) => json!({"id":req.id,"error":"The cancel request failed."}),
                     })
                 });
             } else {
@@ -473,11 +675,17 @@ impl Bridge {
             if manual {
                 worker.cancel.enqueue(id);
             }
-            if worker.queue.send(req).is_err() {
-                worker.cancel.forget(id);
-                reply(json!({"id":id,"error":"Connection lost. Reconnect to continue."}))
+            let Err(unsent) = worker.queue.send(req) else {
+                return;
+            };
+            // The worker's thread is gone. Only a new session can replace it.
+            self.workers.remove(&unsent.0.db);
+            if !unsent.0.action.standalone() {
+                // Where it stopped is unknown, but the page still has to hear.
+                reply(json!({"id":id,"error":LOST,"retired":true,"crashed":""}));
+                return;
             }
-            return;
+            req = unsent.0;
         }
         let (queue, rx) = channel::<Request>();
         let cancel = Arc::new(Canceller::default());

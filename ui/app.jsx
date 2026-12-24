@@ -27,15 +27,29 @@ import { createRoot } from "react-dom/client";
 import { Updates } from "./Updates";
 import { savedUrl, storedProfiles, windows } from "./engines.mjs";
 import { sshRequest } from "./ssh.mjs";
-import { Editor } from "./Editor";
-import { Sidebar } from "./Sidebar";
+import {
+  Editor,
+  Grid,
+  Message,
+  Sidebar,
+  TextMenu,
+  WorkspaceTabs,
+} from "./panes";
+import { Boundary, Stopped } from "./Boundary";
+import { noteError, watchErrors } from "./diagnostics.mjs";
+import {
+  beginRestore,
+  finishRestore,
+  keepUnrestored,
+  setAside,
+  unfinishedRestore,
+} from "./recovery.mjs";
 import { Files } from "./Files";
 import { changesSchema } from "./manual.mjs";
 import { neighbor } from "./preferences.mjs";
-import { Grid } from "./Grid";
-import { Icon, Modal, EmptyState } from "./shared";
+import { EmptyState } from "./shared";
 import Connect from "./Connect";
-import { call, save, saved, cancelRequest } from "./ipc";
+import { call, save, saved, cancelRequest, crashes } from "./ipc";
 import { useSaved, flushSaved } from "./useSaved";
 import { Exports } from "./Exports";
 import { useExports } from "./useExports";
@@ -52,7 +66,6 @@ import {
 } from "./session.mjs";
 import { useProjects } from "./useProjects";
 import { ProjectModals } from "./ProjectDialogs";
-import { WorkspaceTabs } from "./WorkspaceTabs";
 import { useWorkspaceKeys, useSidebar } from "./workspace";
 import { useStableHandlers } from "./stable";
 import { useTransactions } from "./Transaction";
@@ -60,7 +73,6 @@ import { disconnectNote, quitWarning } from "./transaction.mjs";
 import { SchemaPicker } from "./SchemaPicker";
 import { canSwitch } from "./schemaSwitch.mjs";
 import { CommandPalette } from "./CommandPalette";
-import { TextMenu } from "./TextMenu";
 import "./style.css";
 import "./studio.css";
 import {
@@ -168,7 +180,7 @@ const withSampleResult = (t, first) =>
         resultEdited: false,
       }
     : t;
-function App({ demo, first, session }) {
+function App({ demo, first, session, notice }) {
   const updateInfo = useSyncExternalStore(subscribe, () => release);
   const [profiles, setProfiles] = useState(() => [
     ...storedProfiles(saved("profiles", [])),
@@ -194,16 +206,23 @@ function App({ demo, first, session }) {
   const { side, toggle, dismiss, overlay } = useSidebar();
   const projectState = useProjects(profiles, update);
   const [connecting, setConnecting] = useState(null);
-  const [dialog, modal] = useState(null),
+  const [dialog, modal] = useState(notice ? { message: notice } : null),
     [history, record] = useState(() => restoreHistory(saved("history", [])));
   const runNumber = useRef(highestId(history.map((item) => item.id)));
   useSaved(
     "session",
     useMemo(() => snapshotSession(tabs, route.current), [tabs, route.current]),
   );
-  const exports = useExports((db, message) =>
-    retire(db, tabs.find((t) => !t.table)?.id, message),
-  );
+  const exports = useExports((db, name, { crashed, message }) => {
+    if (crashed)
+      return endCrashed(
+        db,
+        `QueryDeck hit an internal error while exporting ${name} and closed this connection. No file was changed. Reconnect to continue.`,
+      );
+    // Exports waiting behind a crash find the connection already closed.
+    if (profiles.find((p) => p.id === db)?.tables)
+      retire(db, draftTab(db), message);
+  });
   // The native window asks before quitting. Answer at once unless an open
   // transaction or a running query would be lost.
   const quitState = useRef();
@@ -228,6 +247,11 @@ function App({ demo, first, session }) {
       });
     };
     return () => delete window.requestQuit;
+  }, []);
+  // This runs after the first screen is in place, so the restore worked.
+  useEffect(() => {
+    const timer = setTimeout(() => finishRestore(localStorage));
+    return () => clearTimeout(timer);
   }, []);
   useSaved(
     "history",
@@ -352,6 +376,7 @@ function App({ demo, first, session }) {
       if (tab?.db === db && tab.table) select(id);
     },
   });
+  const draftTab = (db) => tabs.find((t) => t.db === db && !t.table)?.id;
   // Keep drafts, discard results that belong to the retired session.
   function retire(db, id, message) {
     recoverRoute(db, id);
@@ -378,6 +403,26 @@ function App({ demo, first, session }) {
         ),
     );
   }
+  // Loading a table or saving a cell can also end in a crash. Query runs
+  // report theirs in the tab, where the editor offers Reconnect, and exports
+  // report theirs through useExports.
+  const { crashed, reopen } = useStableHandlers({
+    reopen: reconnect,
+    crashed({ detail: { op, db, message } }) {
+      if (!["query", "exporttable", "exportquery"].includes(op))
+        endCrashed(db, message);
+    },
+  });
+  function endCrashed(db, message) {
+    const p = profiles.find((p) => p.id === db);
+    if (!p?.tables) return;
+    retire(db, draftTab(db), message);
+    modal({ message, label: "Reconnect", action: () => reopen(p) });
+  }
+  useEffect(() => {
+    crashes.addEventListener("crash", crashed);
+    return () => crashes.removeEventListener("crash", crashed);
+  }, []);
   async function run(sql, plan = false) {
     const { id, db } = tab;
     // The previous result stays on screen, inert, until the new one lands,
@@ -666,9 +711,12 @@ function App({ demo, first, session }) {
     try {
       const { demo, first } = await openSample();
       setProfiles((list) => [...list.filter((p) => p.id !== demo.id), demo]);
+      save(SAMPLE_REMOVED, false);
+      // Reconnecting after a crash goes back to the drafts already open.
+      const previous = resume(route, tabs, demo.id);
+      if (previous) return switchTo(previous);
       setTabs((prev) => [...prev, first]);
       select(first.id);
-      save(SAMPLE_REMOVED, false);
     } catch (e) {
       error(e.message);
     }
@@ -685,6 +733,7 @@ function App({ demo, first, session }) {
   // the connection needs a password or the attempt fails.
   async function reconnect(p) {
     if (connecting) return;
+    if (p.id === sample.id) return restoreSample();
     let login = sessionLogins.get(p.id);
     try {
       if (login?.key !== loginKey(p)) login = { url: savedUrl(p), secret: "" };
@@ -936,7 +985,11 @@ function App({ demo, first, session }) {
                 profile={profile}
                 tables={profile.tables}
                 onRun={run}
-                onReconnect={() => modal({ connect: true, initial: profile })}
+                onReconnect={() =>
+                  profile.id === sample.id
+                    ? restoreSample()
+                    : modal({ connect: true, initial: profile })
+                }
                 onCancel={cancelQuery}
                 onFiles={() => modal({ files: true })}
                 onChange={(sql) => change(tab.id, { sql })}
@@ -1108,7 +1161,7 @@ function App({ demo, first, session }) {
         />
       )}
       {dialog?.message && (
-        <Modal
+        <Message
           title={dialog.label || "QueryDeck"}
           close={() => {
             modal(null);
@@ -1137,11 +1190,12 @@ function App({ demo, first, session }) {
               </button>
             )}
           </footer>
-        </Modal>
+        </Message>
       )}
       {dialog?.settings && (
         <Settings
           initial={dialog.settings}
+          engine={profile.engine}
           change={configure}
           close={() => modal(null)}
         />
@@ -1159,8 +1213,43 @@ async function openSample() {
     first: { ...query(sample.id, example), savedSql: example, ...result },
   };
 }
+let attempt = 0;
+// Try again reads the saved drafts afresh, so work done since launch is kept.
+function restart(restore) {
+  // A draft save still waiting must not land after the data is set aside.
+  flushSaved();
+  if (!restore && !setAside(localStorage)) return false;
+  finishRestore(localStorage);
+  start().catch(stopped);
+  return true;
+}
+function show(content) {
+  root.render(
+    <Boundary
+      key={++attempt}
+      area="app"
+      onFail={() => beginRestore(localStorage)}
+      fallback={({ failure }) => (
+        <Stopped failure={failure} restart={restart} />
+      )}
+    >
+      {content}
+    </Boundary>,
+  );
+}
+function stopped(error) {
+  show(
+    <Stopped
+      reason={error?.message}
+      failure={noteError("app", error)}
+      restart={restart}
+    />,
+  );
+}
 async function start() {
   paintStoredTheme();
+  if (unfinishedRestore(localStorage))
+    return show(<Stopped unfinished restart={restart} />);
   const sampleKept = saved(SAMPLE_REMOVED, false) !== true;
   const session = restoreSession(saved("session", null), [
     ...storedProfiles(saved("profiles", [])).map((p) => p.id),
@@ -1170,7 +1259,11 @@ async function start() {
   sequence = Math.max(sequence, highestId(session.tabs.map((t) => t.id)));
   const opened =
     saved(SAMPLE_REMOVED, false) === true ? {} : await openSample();
-  root.render(<App {...opened} session={session} />);
+  const notice =
+    keepUnrestored(localStorage, session) &&
+    "Some saved work could not be restored. Its SQL is kept in Settings, under About.";
+  beginRestore(localStorage);
+  show(<App {...opened} session={session} notice={notice} />);
 }
 const UPDATE_CHECK_MS = 6 * 60 * 60 * 1000;
 function probeUpdates() {
@@ -1180,10 +1273,11 @@ function probeUpdates() {
       if (!release.version) publish({ error: e.message });
     });
 }
+watchErrors(window);
 start()
+  .catch(stopped)
   .then(() => {
     if (window.queryDeckLocalUpdates !== true) return;
     probeUpdates();
     setInterval(probeUpdates, UPDATE_CHECK_MS);
-  })
-  .catch((e) => root.render(<p>Could not start QueryDeck. {e.message}</p>));
+  });
