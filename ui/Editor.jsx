@@ -1,7 +1,12 @@
 import { showMinimap } from "@replit/codemirror-minimap";
 import { Preferences, useHints } from "./Preferences";
 import { commandFor } from "./preferences.mjs";
-import React, { useLayoutEffect, useRef, useState } from "react";
+import React, {
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import QueryDivider from "./QueryDivider";
 import { Compartment, Prec, StateEffect, StateField } from "@codemirror/state";
 import { call } from "./ipc";
@@ -131,6 +136,7 @@ function build(tables, engine, db) {
   ];
 }
 export function Editor({
+  actions,
   tab,
   profile,
   tables,
@@ -310,6 +316,14 @@ export function Editor({
       onError(e.message);
     }
   }
+  // The command palette uses these buttons' handlers. Both runs go through
+  // the write review.
+  useImperativeHandle(actions, () => ({
+    run: () => run(),
+    current: () => run("current", true),
+    format: prettify,
+    outline: () => follow(view.current.state.selection.main),
+  }));
   return (
     <>
       <section

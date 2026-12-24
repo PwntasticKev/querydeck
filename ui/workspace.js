@@ -60,7 +60,12 @@ export function useWorkspaceKeys({
         return;
       }
       const id = commandFor(keys, event);
-      if (overlay && !["findTable", "add", "settings"].includes(id)) {
+      // Ctrl+K deletes to the end of the line in Mac text fields.
+      if (id === "palette" && !windows && !event.metaKey) return;
+      if (
+        overlay &&
+        !["palette", "findTable", "add", "settings"].includes(id)
+      ) {
         if (event.key === "Escape") {
           event.preventDefault();
           dismiss();

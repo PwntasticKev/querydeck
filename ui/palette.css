@@ -1,0 +1,103 @@
+/* Pinned near the top so the search field stays put as results change. */
+.app dialog:has(.palette) {
+  width: min(640px, 95vw);
+  margin-top: 9vh;
+  max-height: 82vh;
+  overflow: hidden;
+  padding: 16px 16px 10px;
+}
+.app dialog:has(.palette) > header {
+  margin-bottom: 8px;
+}
+.palette {
+  font-size: 13px;
+}
+.palette-list {
+  max-height: min(52vh, 430px);
+  margin-top: 8px;
+  overflow: auto;
+}
+.palette-list:empty {
+  display: none;
+}
+.palette-heading {
+  display: flex;
+  justify-content: space-between;
+  padding: 9px 9px 4px;
+  color: var(--sub);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.palette-heading span {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.palette-list button {
+  width: 100%;
+  min-height: 32px;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 6px 9px;
+  text-align: left;
+}
+.palette-list button > svg,
+.palette-list button > img {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+.palette-list button > svg {
+  color: var(--sub);
+}
+.palette-list button[aria-selected="true"] {
+  background: var(--tint);
+  color: var(--blue);
+}
+.palette-list button[aria-disabled="true"] {
+  background: none;
+  color: var(--sub);
+  cursor: default;
+}
+.palette-title,
+.palette-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.palette-title {
+  flex: 0 1 auto;
+  min-width: 40%;
+}
+.palette-title.sql {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.palette-title mark {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  color: inherit;
+  font-weight: 500;
+}
+.palette-detail {
+  flex: 0 1 auto;
+  margin-left: auto;
+  color: var(--sub);
+  font-size: 12px;
+}
+.palette-list kbd {
+  flex: none;
+  margin-left: auto;
+  color: var(--sub);
+}
+.palette-help {
+  display: flex;
+  gap: 16px;
+  margin-top: 8px;
+  padding: 8px 9px 0;
+  border-top: 1px solid var(--line);
+  color: var(--sub);
+  font-size: 12px;
+}
+.palette-help kbd {
+  margin: 0 2px 0 0;
+}

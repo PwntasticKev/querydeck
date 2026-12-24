@@ -91,6 +91,7 @@ SQLite files, PostgreSQL, MySQL, MariaDB, CockroachDB and Amazon RDS or Aurora. 
 
 | Action                        | macOS                 | Windows                 |
 | ----------------------------- | --------------------- | ----------------------- |
+| Command palette               | `Cmd` `K`             | `Ctrl` `K`              |
 | Run selection or whole editor | `Cmd` `Enter`         | `Ctrl` `Enter`          |
 | Run statement at the cursor   | `Cmd` `Shift` `Enter` | `Ctrl` `Shift` `Enter`  |
 | New query / close tab         | `Cmd` `T` / `Cmd` `W` | `Ctrl` `T` / `Ctrl` `W` |

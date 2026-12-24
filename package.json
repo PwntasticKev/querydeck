@@ -3,14 +3,14 @@
   "version": "0.4.0",
   "description": "QueryDeck desktop SQL client for macOS and Windows",
   "scripts": {
-    "test": "npm run build && cargo test --offline --locked -j 4 && npm run test:unit && node --test tests/table-script.cjs && node tests/settings-ui.cjs && node tests/ui.cjs && node tests/ssh-ui.cjs && node tests/history-ui.cjs && node tests/history-ui.cjs --flow && node tests/tier1-ui.cjs && node tests/projects-ui.cjs && node tests/session-ui.cjs",
+    "test": "npm run build && cargo test --offline --locked -j 4 && npm run test:unit && node --test tests/table-script.cjs && node tests/settings-ui.cjs && node tests/ui.cjs && node tests/ssh-ui.cjs && node tests/history-ui.cjs && node tests/history-ui.cjs --flow && node tests/tier1-ui.cjs && node tests/projects-ui.cjs && node tests/session-ui.cjs && node tests/palette-ui.cjs",
     "icons": "node ui/icons.cjs",
     "build": "esbuild ui/app.jsx --bundle --minify --outfile=dist/app.js",
     "package:windows": "npm run build && node windows/package.cjs",
     "start": "npm run build && cargo run",
     "benchmark:workflows": "npm run build && cargo build --offline --locked -j 4 --bin fixture && node tests/workflows.cjs",
     "benchmark": "npm run build && cargo build --offline --locked -j 4 --bin fixture && node tests/bench.cjs",
-    "test:unit": "node --test tests/relationSql.cjs tests/importTable.cjs tests/preferences.cjs tests/bulk.cjs tests/tab-order.cjs tests/navigation.cjs tests/review.cjs tests/outline.cjs tests/origin.cjs tests/engines.cjs tests/ssh.cjs tests/profiles.cjs tests/projects.cjs tests/release.cjs tests/format.cjs tests/rows.cjs tests/row-selection.cjs tests/schema.cjs tests/table-tools.cjs tests/set-version.cjs tests/transaction.cjs tests/copy.cjs tests/schema-switch.cjs tests/cell-range.cjs tests/grid-layout.cjs tests/closed-tabs.cjs tests/error-spot.cjs tests/session.cjs"
+    "test:unit": "node --test tests/relationSql.cjs tests/importTable.cjs tests/preferences.cjs tests/bulk.cjs tests/tab-order.cjs tests/navigation.cjs tests/review.cjs tests/outline.cjs tests/origin.cjs tests/engines.cjs tests/ssh.cjs tests/profiles.cjs tests/projects.cjs tests/release.cjs tests/format.cjs tests/rows.cjs tests/row-selection.cjs tests/schema.cjs tests/table-tools.cjs tests/set-version.cjs tests/transaction.cjs tests/copy.cjs tests/schema-switch.cjs tests/cell-range.cjs tests/grid-layout.cjs tests/closed-tabs.cjs tests/error-spot.cjs tests/session.cjs tests/palette.cjs"
   },
   "type": "commonjs",
   "dependencies": {
