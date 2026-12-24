@@ -35,6 +35,7 @@ import { Grid } from "./Grid";
 import { Icon, Modal, EmptyState } from "./shared";
 import Connect from "./Connect";
 import { call, save, saved, cancelRequest } from "./ipc";
+import { useSaved, flushSaved } from "./useSaved";
 import { nextAnchor } from "./tableTools.mjs";
 import { candidate } from "./origin.mjs";
 import { duplicateProfile, editProfile } from "./profiles.mjs";
@@ -146,17 +147,6 @@ function Workspace({ prefs, style, theme, side, children }) {
 const sessionLogins = new Map();
 const loginKey = (p) => JSON.stringify([savedUrl(p), p.ca, p.ssh ?? null]);
 
-// Writes a key only when its contents change, so keystrokes that leave the
-// saved snapshot alone (and every query result) skip the storage write.
-function useSaved(key, value) {
-  const last = useRef(null);
-  useEffect(() => {
-    const json = JSON.stringify(value);
-    if (json === last.current) return;
-    last.current = json;
-    save(key, value);
-  }, [key, value]);
-}
 const withRefs = (t) => ({ ...t, editor: createRef(), gridView: createRef() });
 // Launch already ran the sample query, so a restored tab holding that same
 // query shows its rows again instead of an empty grid.
@@ -209,7 +199,10 @@ function App({ demo, first, session }) {
   const quitState = useRef();
   quitState.current = { profiles, tabs };
   useEffect(() => {
-    const answer = (op) => window.ipc.postMessage(JSON.stringify({ op }));
+    const answer = (op) => {
+      if (op === "quit") flushSaved();
+      window.ipc.postMessage(JSON.stringify({ op }));
+    };
     window.requestQuit = () => {
       const warning = quitWarning(
         quitState.current.profiles,

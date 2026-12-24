@@ -55,8 +55,12 @@ export function saved(key, fallback) {
   }
 }
 export function save(key, value) {
+  store(key, JSON.stringify(value));
+}
+// For a caller that already has the JSON.
+export function store(key, json) {
   try {
-    localStorage.setItem(key, JSON.stringify(value));
+    localStorage.setItem(key, json);
   } catch {
     console.warn("Profile storage unavailable");
   }

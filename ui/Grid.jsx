@@ -71,6 +71,8 @@ import {
   blockSize,
 } from "./cellRange.mjs";
 import { useCellDrag } from "./cellDrag";
+import { useColumnWindow } from "./useColumnWindow";
+import { columnOf, cellIn } from "./columnWindow.mjs";
 import { HeaderMenu } from "./HeaderMenu";
 import { Tally } from "./Tally";
 import { useStableHandlers } from "./stable";
@@ -127,6 +129,7 @@ function renderCell(
   doubleClick,
   range,
   num,
+  colIndex,
 ) {
   const status =
     name === "status" && ["active", "pending", "inactive"].includes(value);
@@ -135,6 +138,7 @@ function renderCell(
       key={index}
       className={num ? (range ? range + " num" : "num") : range}
       tabIndex={-1}
+      aria-colindex={colIndex}
       data-editable={edit ? "" : undefined}
       title={
         edit
@@ -193,16 +197,17 @@ const Row = React.memo(function Row({
   spanRight = -2,
   spanTop,
   spanBottom,
+  mounted,
 }) {
   const pairs = keyPairs(row, columns, keys);
   const keysOk = editable && keysEditable(pairs);
   const editing = editor?.draft.column;
-  // Share handlers across cells. The first column contains the row number.
+  // Share handlers across cells.
   function edit(event) {
     // A modified click extends the row selection instead.
     if (event.shiftKey || event.metaKey || event.ctrlKey) return;
     const cell = event.currentTarget;
-    const index = cell.cellIndex - 1;
+    const index = columnOf(cell);
     begin(cell, row, columns[index], row[index], pairs);
   }
   function keyDown(event) {
@@ -245,6 +250,7 @@ const Row = React.memo(function Row({
         <td
           role="button"
           tabIndex={-1}
+          aria-colindex={mounted ? 1 : undefined}
           className="row-number"
           title="Select row · Shift-click for a range · Right-click for actions"
           aria-label={"Select row " + number}
@@ -260,10 +266,22 @@ const Row = React.memo(function Row({
       ) : (
         <td>{number}</td>
       )}
-      {row.map((value, i) => {
+      {(mounted ?? row).map((entry, at) => {
+        if (mounted && entry < 0)
+          return (
+            <td
+              key={"gap" + at}
+              className="column-gap"
+              colSpan={-entry}
+              aria-hidden="true"
+            />
+          );
+        const i = mounted ? entry : at;
+        const value = row[i];
+        const colIndex = mounted ? i + 2 : undefined;
         const column = columns[i];
         if (editor && column === editing)
-          return <Inline key={i} editor={editor} />;
+          return <Inline key={i} editor={editor} colIndex={colIndex} />;
         const canEdit = keysOk && !keys.includes(column) && !isBinary(value);
         const range =
           i >= spanLeft && i <= spanRight
@@ -282,6 +300,7 @@ const Row = React.memo(function Row({
           doubleClick,
           range,
           numeric[i],
+          colIndex,
         );
       })}
       {alter && (
@@ -420,7 +439,8 @@ function Results({
   exportTable,
   dismissExport,
 }) {
-  const editor = useCellEditor({ tab, load, patchResult });
+  const { focusEditable } = useStableHandlers({ focusEditable: stepEditable });
+  const editor = useCellEditor({ tab, load, patchResult, focusEditable });
   const { keys: shortcuts } = React.useContext(Preferences);
   const [chooseExport, choose] = useState(false);
   const [action, setAction] = useState(null);
@@ -485,7 +505,7 @@ function Results({
   function rememberCell(e) {
     const td = e.target.closest?.("td");
     if (!td) return;
-    lastCell.current = [td.parentElement.sectionRowIndex, td.cellIndex];
+    lastCell.current = [td.parentElement.sectionRowIndex, columnOf(td)];
     if (td.tabIndex !== 0) {
       for (const stop of td.closest("tbody").querySelectorAll('[tabindex="0"]'))
         stop.tabIndex = -1;
@@ -498,19 +518,51 @@ function Results({
     const body = scroll.current?.querySelector("tbody");
     if (!body || body.querySelector('[tabindex="0"]')) return;
     const at = lastCell.current;
-    const cell =
-      (at && body.rows[at[0]]?.cells[at[1]]?.matches("[tabindex]")
-        ? body.rows[at[0]].cells[at[1]]
-        : null) ?? body.querySelector("td[tabindex]");
+    const last = at && cellIn(body.rows[at[0]], at[1]);
+    const cell = last?.matches("[tabindex]")
+      ? last
+      : body.querySelector("td[tabindex]");
     if (cell) cell.tabIndex = 0;
   });
+  // Focus by page row and result column. A column a wide result left out of
+  // the page is mounted first.
+  function focusCell(r, c, options) {
+    windowed.mount(c);
+    cellIn(scroll.current?.querySelector("tbody")?.rows[r], c)?.focus(options);
+  }
+  // Moves `step` editable cells on from a cell, row by row. Stays put when
+  // there is none that way.
+  function stepEditable(r, c, step) {
+    const canEdit = (r, c) => {
+      const row = displayed[r];
+      return (
+        editable &&
+        row &&
+        keysEditable(keyPairs(row, columns, keys)) &&
+        !keys.includes(columns[c]) &&
+        !isBinary(row[c])
+      );
+    };
+    const width = shown.length;
+    const from = r * width + shown.indexOf(c);
+    for (
+      let at = from + step;
+      step && at >= 0 && at < displayed.length * width;
+      at += step
+    ) {
+      const next = [Math.floor(at / width), shown[at % width]];
+      if (canEdit(...next)) return focusCell(...next);
+    }
+    if (canEdit(r, c)) focusCell(r, c);
+  }
   function refocusGrid(at = lastCell.current) {
     requestAnimationFrame(() => {
       const active = document.activeElement;
       if (active && active !== document.body) return;
       const body = scroll.current?.querySelector("tbody");
+      if (at) windowed.mount(at[1]);
       const cell = at
-        ? body?.rows[at[0]]?.cells[at[1]]
+        ? cellIn(body?.rows[at[0]], at[1])
         : body?.querySelector("td[tabindex]");
       (cell ?? body?.querySelector("td[tabindex]"))?.focus({
         preventScroll: true,
@@ -697,13 +749,12 @@ function Results({
     if (!e.altKey || e.ctrlKey || e.metaKey) return false;
     const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
     const cell = e.target.closest?.("th, td");
-    if (!step || !cell || cell.cellIndex < 1 || e.target.closest(".editing"))
-      return false;
-    const i = cell.cellIndex - 1;
+    const i = cell ? columnOf(cell) : -1;
+    if (!step || !(i >= 0) || e.target.closest(".editing")) return false;
     const name = columns[i];
     if (name === undefined) return false;
     e.preventDefault();
-    const th = scroll.current?.querySelector("thead tr")?.cells[i + 1];
+    const th = cellIn(scroll.current?.querySelector("thead tr"), i);
     const now =
       widths[name] ?? th.getBoundingClientRect().width / workspaceScale(th);
     setWidth(name, Math.max(MIN_WIDTH, now + step * (e.shiftKey ? 64 : 16)));
@@ -714,11 +765,12 @@ function Results({
   function fitColumn(i, name) {
     const table = scroll.current?.querySelector("table");
     if (!table) return;
+    windowed.mount(i);
     const scale = workspaceScale(table);
     const range = document.createRange();
     let widest = MIN_WIDTH;
     for (const row of table.rows) {
-      const cell = row.cells[i + 1];
+      const cell = cellIn(row, i);
       if (!cell) continue;
       const box = cell.querySelector(":scope > button") ?? cell;
       const style = getComputedStyle(box);
@@ -736,7 +788,31 @@ function Results({
     Math.max(0, Math.ceil(visible.length / pageSize) - 1),
   );
   const start = table ? 0 : page * pageSize;
-  const displayed = table ? visible : visible.slice(start, start + pageSize);
+  const displayed = useMemo(
+    () => (table ? visible : visible.slice(start, start + pageSize)),
+    [table, visible, start],
+  );
+  const windowed = useColumnWindow({
+    scroll,
+    columns,
+    shown,
+    rows: displayed,
+    widths,
+    sorted: sort?.i,
+    left: saved?.left,
+    editing: editor.draft ? columns.indexOf(editor.draft.column) : undefined,
+    // The tab stop, and a cell whose text is being selected.
+    pins() {
+      const node = window.getSelection()?.anchorNode;
+      const cell = (node?.closest ? node : node?.parentElement)?.closest(
+        ".grid tbody td",
+      );
+      return [lastCell.current?.[1], cell && columnOf(cell)].filter(
+        (c) => c >= 0,
+      );
+    },
+  });
+  const { mounted, sizes } = windowed;
   const fullTable = tab.kind === "table" && !schema;
   // Only a verified source names a table for SQL INSERT copies.
   const copyTarget =
@@ -778,6 +854,7 @@ function Results({
     rows: displayed,
     range,
     chooseCells,
+    focusCell,
     pickRows(from, to) {
       setCells(null);
       setSelection((prev) =>
@@ -823,20 +900,20 @@ function Results({
     if (r < 0 || r >= displayed.length || !shown.length) return false;
     e.preventDefault();
     // Row numbers walk up and down; Right steps into the first cell.
-    if (cell.cellIndex === 0 && !range && step[1] <= 0) {
+    const column = columnOf(cell);
+    if (column < 0 && !range && step[1] <= 0) {
       const to = Math.max(0, Math.min(displayed.length - 1, r + step[0]));
       body.rows[to]?.cells[0]?.focus();
       return true;
     }
-    const start = cell.cellIndex > 0 ? cell.cellIndex - 1 : shown[0];
+    const start = column >= 0 ? column : shown[0];
     const here = range ?? startRange([r, start]);
     const next =
-      range || cell.cellIndex > 0
+      range || column >= 0
         ? moveFocus(here, ...step, displayed.length, shown, e.shiftKey)
         : here;
     chooseCells(next);
-    const [nr, nc] = next.focus;
-    body.rows[nr]?.cells[nc + 1]?.focus();
+    focusCell(...next.focus);
     return true;
   }
   const cellsPicked = cellCount(range, hidden);
@@ -845,9 +922,7 @@ function Results({
       range && cellCount(range, hidden) > 1
         ? summarize(rangeValues(range, displayed, hidden))
         : null,
-    // `displayed` is sliced each render; the range resets when it changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [range, hidden],
+    [range, hidden, displayed],
   );
   const selectAll = () => setSelection(allRows(visible));
   const everyRow = picked.length > 0 && picked.length === visible.length;
@@ -1208,7 +1283,7 @@ function Results({
           </EmptyState>
         ) : (
           <>
-            {(hidden.size > 0 || sized.length > 0) && (
+            {!mounted && (hidden.size > 0 || sized.length > 0) && (
               <style>{columnRules(tableId, hidden, sized)}</style>
             )}
             <table
@@ -1222,14 +1297,34 @@ function Results({
                       if (!nudgeColumn(e) && !arrows(e)) cells.onKeyDown(e);
                     }
               }
-              className={drag.active ? "selecting-cells" : undefined}
+              className={
+                [mounted && "windowed", drag.active && "selecting-cells"]
+                  .filter(Boolean)
+                  .join(" ") || undefined
+              }
+              aria-colcount={mounted ? columns.length + 1 : undefined}
             >
+              {mounted && (
+                <colgroup>
+                  <col
+                    style={{
+                      width: 30 + 7 * String(start + offset + 100).length,
+                    }}
+                  />
+                  {shown.map((i) => (
+                    <col key={i} style={{ width: sizes[i] }} />
+                  ))}
+                </colgroup>
+              )}
               <thead>
                 <tr>
                   {schema || !visible.length ? (
                     <th></th>
                   ) : (
-                    <th className="select-rows">
+                    <th
+                      className="select-rows"
+                      aria-colindex={mounted ? 1 : undefined}
+                    >
                       <button
                         aria-label="Select all rows"
                         aria-pressed={everyRow}
@@ -1249,9 +1344,12 @@ function Results({
                   )}
                   {columns.map((name, i) => {
                     const Glyph = glyphs[i];
+                    // Narrower results hide columns with a style rule.
+                    if (mounted && hidden.has(i)) return null;
                     return (
                       <th
                         key={i}
+                        aria-colindex={mounted ? i + 2 : undefined}
                         aria-sort={
                           sort?.i === i
                             ? sort.sign === 1
@@ -1399,6 +1497,7 @@ function Results({
                     selected={selection.rows.has(row)}
                     doubleClick={fullTable}
                     numeric={numeric}
+                    mounted={mounted}
                   />
                 ))}
                 {alter && (
@@ -1648,9 +1747,7 @@ function Results({
               anchor: [0, header.i],
               focus: [displayed.length - 1, header.i],
             });
-            scroll.current
-              ?.querySelector("tbody")
-              ?.rows[0]?.cells[header.i + 1]?.focus({ preventScroll: true });
+            focusCell(0, header.i, { preventScroll: true });
           }}
           filterRows={openFilter}
         />

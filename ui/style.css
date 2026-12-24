@@ -638,6 +638,17 @@ th:first-child {
   left: 0;
   z-index: 1;
 }
+/* Past 30 columns only the cells near the viewport are mounted. Widths come
+   from ui/columnWindow.mjs, and a gap stands in for the missing columns. */
+table.windowed {
+  table-layout: fixed;
+}
+.windowed td {
+  max-width: none;
+}
+.windowed .column-gap {
+  padding: 0;
+}
 .grid th {
   z-index: 2;
 }

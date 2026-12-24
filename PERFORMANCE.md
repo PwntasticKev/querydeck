@@ -150,3 +150,37 @@ The [simulated remote workload](evidence/flow-latency.json) returns 100 editable
 The [search measurements](evidence/flow-search.json) use 100 timed samples after five warmups. Looking up the last statement of a 150-statement SQLite document took 0.613 ms parsing from scratch and 0.001 ms with the unchanged document cached. A changing two-word filter over 1,000 catalog entries took 0.039 ms. These are helper timings only.
 
 Run `./limit node tests/workflows.cjs --flow` with a baseline directory containing index.html, app.js, app.css and fixture. Run `QUERYDECK_QUERY_LATENCY=1 QUERYDECK_HISTORY_UI=1 ./limit bash tests/servers.sh` for disposable server checks. No native Windows timings or live cloud measurements were taken.
+
+## Wide results and typing
+
+These numbers use a stand-in backend, not the Rust fixture. [tests/wide-page.cjs](tests/wide-page.cjs) answers inside the page with generated rows, so both builds see the same data and nothing but the interface is measured. They say nothing about SQL, drivers or native window startup. Save the original `app.js`, `app.css` and `index.html` in target/perf-base first, then run:
+
+```sh
+npm run build
+node tests/grid-bench.cjs --compare --trials 7 --columns 100
+```
+
+Each build gets a fresh page per trial, one untimed trial and seven recorded ones, in alternating order. Run, page, sort and startup are times to the expected DOM state with layout resolved. The per-step rows are main-thread script, style and layout time from the browser's own counters, divided by the number of steps. They leave out painting. Taken on Windows 11 with Edge 159 on a PC busy with other work, with no compiler running during the recorded sets. The table shows medians in milliseconds, with the range of all seven trials in brackets.
+
+| 100 rows on screen | 100 columns, before | after | 200 columns, before | after |
+| --- | ---: | ---: | ---: | ---: |
+| Run query | 288 (259-306) | 105 (90-152) | 658 (628-745) | 136 (129-152) |
+| Next page | 251 (228-291) | 50 (47-54) | 346 (330-391) | 56 (51-64) |
+| Sort | 207 (178-235) | 39 (34-45) | 385 (358-435) | 42 (41-44) |
+| Resize a column, per step | 36.5 (33.6-41.3) | 11.9 (10.9-12.8) | 63.9 (60.6-67.5) | 14.2 (13.5-14.8) |
+| Drag a selection, per step | 12.0 (7.7-13.9) | 5.7 (5.2-7.3) | 20.7 (19.9-23.3) | 8.3 (7.4-9.0) |
+| Arrow key | 4.3 (3.9-6.2) | 4.6 (4.1-5.5) | 5.7 (5.4-6.1) | 6.2 (5.4-7.9) |
+| Scroll sideways 100 px | 0.1 (0.1-0.1) | 6.0 (5.4-6.5) | 0.1 (0.1-0.1) | 6.7 (6.4-7.1) |
+| Cells mounted | 10,100 | 1,700 | 20,100 | 1,700 |
+| Heap after collection, MiB | 14.7 | 11.2 | 21.7 | 13.9 |
+
+Layout was the largest cost and grew with every mounted cell. A result with more than 30 shown columns now mounts only the columns within 600 px of the viewport, plus any holding focus, an open edit or selected text. Column widths are added up from the data, within about 2 px of the browser's own choice in a 60-column sample. **Sideways scrolling got more expensive.** It used to need no script at all and now averages 6 to 7 ms per 100 px, because columns are mounted as they come near. A fast drag of the scrollbar can briefly show empty cells. Arrow keys did not improve. Results of 30 columns or fewer keep every cell, and a 12-column result showed no difference beyond noise.
+
+Typing used to serialize every open draft twice and write it to storage on each key. Drafts are now written at once after a pause and then at most once a second, and also when the page is hidden or the app quits. With 1 MB of drafts in 20 tabs a key went from 13.5 (13.1-13.6) to 5.6 (5.4-5.9) ms. With one short draft it stayed at about 4 ms. If the app is killed outright, up to the last second of typing can be lost.
+
+Two ideas did not pay off and were left out:
+
+- **Splitting the bundle.** Removing the SQL formatter, minimap, CSV parser, Settings, History and Connect altogether saved 196 KB of 1,100 KB. From script load to the first grid took 384 ms (315-1,057) with them and 400 ms (290-524) without, over 12 trials. Loading them later cannot do better than leaving them out.
+- **Memoizing table tabs.** Table grids re-render with the app while query grids skip it. Opening or closing Settings took 0.2 to 0.3 ms more script with a table open, and changed no rows either way.
+
+[tests/wide-ui.cjs](tests/wide-ui.cjs) guards this with counts instead of timings: cells mounted, row changes while typing and storage writes per burst of keys. It also covers the keyboard, copy, find, editing and selection for columns outside the viewport.
