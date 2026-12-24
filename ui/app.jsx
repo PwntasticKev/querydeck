@@ -259,6 +259,7 @@ function App({ demo, first, session, notice }) {
   useSaved(
     "history",
     useMemo(() => snapshotHistory(history), [history]),
+    0,
   );
   const tab = tabs.find((t) => t.id === active) ?? tabs.at(-1);
   const profile =

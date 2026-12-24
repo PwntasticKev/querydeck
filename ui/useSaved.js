@@ -16,8 +16,9 @@ document.addEventListener("visibilitychange", () => {
 });
 
 // Keeps a storage key up to date with a value. Contents that did not change
-// skip the write.
-export function useSaved(key, value) {
+// skip the write. `every` is 0 for a value that must be stored as soon as it
+// changes, such as history, where a removed query has to be gone at once.
+export function useSaved(key, value, every = SAVE_EVERY) {
   const state = useRef(null);
   state.current ??= { json: null, at: -Infinity, timer: null };
   useEffect(() => {
@@ -34,9 +35,9 @@ export function useSaved(key, value) {
       store(key, json);
     };
     if (s.timer !== null) return;
-    const wait = s.at + SAVE_EVERY - performance.now();
+    const wait = s.at + every - performance.now();
     if (wait <= 0) return s.write();
     waiting.add(s.write);
     s.timer = setTimeout(s.write, wait);
-  }, [key, value]);
+  }, [key, value, every]);
 }
