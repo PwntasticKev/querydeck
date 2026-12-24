@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { ContextMenu } from "./ContextMenu";
 import { Modal } from "./shared";
+import { ExportTable } from "./ExportTable";
 import { call } from "./ipc";
 import { querySql, destructiveSql, javaClass } from "./relationSql.mjs";
 import { csvDraft, maxBytes } from "./importTable.mjs";
@@ -41,7 +42,17 @@ async function copyText(load) {
   }
 }
 
-export function RelationMenu({ target, close, open, engine, pinned, pin }) {
+export function RelationMenu({
+  target,
+  close,
+  open,
+  engine,
+  connection,
+  lock,
+  pinned,
+  pin,
+  startExport,
+}) {
   const { db, name, kind } = target;
   const table = kind === "table";
   const [busy, wait] = useState(false);
@@ -99,6 +110,23 @@ export function RelationMenu({ target, close, open, engine, pinned, pin }) {
   const dismiss = () => {
     if (!busy) close();
   };
+  if (preview?.export)
+    return (
+      <ExportTable
+        name={name}
+        connection={connection}
+        close={close}
+        all={(format) => {
+          close();
+          startExport({
+            db,
+            name,
+            format,
+            request: ["exporttable", { table: name, target: preview.export }],
+          });
+        }}
+      />
+    );
   if (preview)
     return (
       <Modal
@@ -163,6 +191,17 @@ export function RelationMenu({ target, close, open, engine, pinned, pin }) {
       {label}
     </button>
   );
+  // Changes stay in the menu, turned off, with the reason in their tooltip.
+  const change = (Glyph, label, action, title) => (
+    <button
+      disabled={busy || !!lock}
+      title={lock || title}
+      onClick={() => perform(action)}
+    >
+      <Glyph />
+      {label}
+    </button>
+  );
   return (
     <ContextMenu
       name={name}
@@ -178,7 +217,7 @@ export function RelationMenu({ target, close, open, engine, pinned, pin }) {
         () => go("structure"),
         "View and edit columns",
       )}
-      {table && item(TableProperties, "Edit table…", () => go("edit"))}
+      {table && change(TableProperties, "Edit table…", () => go("edit"))}
       {item(
         PencilLine,
         "Edit query",
@@ -201,7 +240,9 @@ export function RelationMenu({ target, close, open, engine, pinned, pin }) {
       }))}
       <hr />
       {table &&
-        item(FileInput, "Import data…", () => ({ preview: { import: true } }))}
+        change(FileInput, "Import data…", () => ({
+          preview: { import: true },
+        }))}
       {item(FileOutput, "Export as SQL…", async () => {
         await call("savescript", {
           sql: await (table ? script() : structure()),
@@ -211,25 +252,19 @@ export function RelationMenu({ target, close, open, engine, pinned, pin }) {
         item(
           Download,
           "Export data…",
-          async () => {
-            await call("exporttable", {
-              db,
-              table: name,
-              target: (await source()).target,
-            });
-          },
-          "Export all rows as CSV",
+          async () => ({ preview: { export: (await source()).target } }),
+          "Export all rows as CSV, JSON or SQL",
         )}
       {table && (
         <div className="table-danger">
           <hr />
-          {item(
+          {change(
             Eraser,
             "Truncate table…",
             () => prepare("truncate"),
             "Review SQL to remove all rows",
           )}
-          {item(
+          {change(
             Trash2,
             "Delete table…",
             () => prepare("drop"),

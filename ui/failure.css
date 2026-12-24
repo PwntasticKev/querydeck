@@ -1,0 +1,59 @@
+.failed:is(aside, .editor, .grid) {
+  overflow: auto;
+}
+.failed .empty-state {
+  margin: auto;
+  padding: 20px 16px;
+}
+.tabs.failed {
+  gap: 8px;
+  padding-inline: 12px;
+}
+.app.stopped {
+  height: 100dvh;
+}
+.stopped .empty-state {
+  margin: auto;
+}
+.stopped .error {
+  text-align: center;
+}
+.diagnostics dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 18px;
+  margin: 0;
+  font-size: 13px;
+}
+.diagnostics dt {
+  color: var(--sub);
+}
+.diagnostics dd {
+  margin: 0;
+}
+.diagnostics ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+}
+.diagnostics li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--hair);
+  overflow-wrap: anywhere;
+}
+.diagnostics time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.diagnostics li button,
+.diagnostics-copy button {
+  border: 1px solid var(--line);
+}
+.diagnostics-copy {
+  margin-top: 20px;
+}

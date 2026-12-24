@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { Modal } from "./shared";
+import { contained } from "./Boundary";
 export function viewLabel({ filter, sort }) {
   const op = {
     equals: "=",
@@ -22,7 +23,7 @@ export function viewLabel({ filter, sort }) {
     .filter(Boolean)
     .join(" · ");
 }
-export function TableView({ tab, connection, apply, close }) {
+function TableViewDialog({ tab, connection, apply, close }) {
   const { filter, sort } = tab.browse ?? {};
   const [column, select] = useState(filter?.column ?? "");
   const [op, compare] = useState(filter?.op ?? "contains");
@@ -141,3 +142,4 @@ export function TableView({ tab, connection, apply, close }) {
     </Modal>
   );
 }
+export const TableView = contained(TableViewDialog, "dialog");

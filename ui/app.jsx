@@ -21,20 +21,38 @@ import React, {
   useMemo,
   useSyncExternalStore,
 } from "react";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 
 import { Updates } from "./Updates";
 import { savedUrl, storedProfiles, windows } from "./engines.mjs";
 import { sshRequest } from "./ssh.mjs";
-import { Editor } from "./Editor";
-import { Sidebar } from "./Sidebar";
+import {
+  Editor,
+  Grid,
+  Message,
+  Sidebar,
+  TextMenu,
+  WorkspaceTabs,
+} from "./panes";
+import { Boundary, Stopped } from "./Boundary";
+import { noteError, watchErrors } from "./diagnostics.mjs";
+import {
+  beginRestore,
+  finishRestore,
+  keepUnrestored,
+  setAside,
+  unfinishedRestore,
+} from "./recovery.mjs";
 import { Files } from "./Files";
 import { changesSchema } from "./manual.mjs";
 import { neighbor } from "./preferences.mjs";
-import { Grid } from "./Grid";
-import { Icon, Modal, EmptyState } from "./shared";
+import { EmptyState } from "./shared";
 import Connect from "./Connect";
-import { call, save, saved, cancelRequest } from "./ipc";
+import { call, save, saved, cancelRequest, crashes } from "./ipc";
+import { useSaved, flushSaved } from "./useSaved";
+import { Exports } from "./Exports";
+import { useExports } from "./useExports";
 import { nextAnchor } from "./tableTools.mjs";
 import { candidate } from "./origin.mjs";
 import { duplicateProfile, editProfile } from "./profiles.mjs";
@@ -48,13 +66,16 @@ import {
 } from "./session.mjs";
 import { useProjects } from "./useProjects";
 import { ProjectModals } from "./ProjectDialogs";
-import { WorkspaceTabs } from "./WorkspaceTabs";
 import { useWorkspaceKeys, useSidebar } from "./workspace";
 import { useStableHandlers } from "./stable";
 import { useTransactions } from "./Transaction";
 import { disconnectNote, quitWarning } from "./transaction.mjs";
 import { SchemaPicker } from "./SchemaPicker";
-import { TextMenu } from "./TextMenu";
+import { canSwitch } from "./schemaSwitch.mjs";
+import { CommandPalette } from "./CommandPalette";
+import { Lost } from "./Lost";
+import { useRecovery } from "./useRecovery";
+import { connectionLabel, signInRefused, writeLock } from "./safety.mjs";
 import "./style.css";
 import "./studio.css";
 import {
@@ -103,6 +124,7 @@ async function execute(db, sql, profile, onStart) {
     ms,
     fields: verified ? data.fields : [],
     source: verified ? source : null,
+    ran: sql,
     resultEdited: false,
   };
 }
@@ -146,17 +168,6 @@ function Workspace({ prefs, style, theme, side, children }) {
 const sessionLogins = new Map();
 const loginKey = (p) => JSON.stringify([savedUrl(p), p.ca, p.ssh ?? null]);
 
-// Writes a key only when its contents change, so keystrokes that leave the
-// saved snapshot alone (and every query result) skip the storage write.
-function useSaved(key, value) {
-  const last = useRef(null);
-  useEffect(() => {
-    const json = JSON.stringify(value);
-    if (json === last.current) return;
-    last.current = json;
-    save(key, value);
-  }, [key, value]);
-}
 const withRefs = (t) => ({ ...t, editor: createRef(), gridView: createRef() });
 // Launch already ran the sample query, so a restored tab holding that same
 // query shows its rows again instead of an empty grid.
@@ -168,10 +179,11 @@ const withSampleResult = (t, first) =>
         ms: first.ms,
         fields: first.fields,
         source: first.source,
+        ran: first.ran,
         resultEdited: false,
       }
     : t;
-function App({ demo, first, session }) {
+function App({ demo, first, session, notice }) {
   const updateInfo = useSyncExternalStore(subscribe, () => release);
   const [profiles, setProfiles] = useState(() => [
     ...storedProfiles(saved("profiles", [])),
@@ -197,23 +209,37 @@ function App({ demo, first, session }) {
   const { side, toggle, dismiss, overlay } = useSidebar();
   const projectState = useProjects(profiles, update);
   const [connecting, setConnecting] = useState(null);
-  const [dialog, modal] = useState(null),
+  const [dialog, modal] = useState(notice ? { message: notice } : null),
     [history, record] = useState(() => restoreHistory(saved("history", [])));
   const runNumber = useRef(highestId(history.map((item) => item.id)));
   useSaved(
     "session",
     useMemo(() => snapshotSession(tabs, route.current), [tabs, route.current]),
   );
+  const exports = useExports((db, name, { crashed, message }) => {
+    if (crashed)
+      return endCrashed(
+        db,
+        `QueryDeck hit an internal error while exporting ${name} and closed this connection. No file was changed. Reconnect to continue.`,
+      );
+    // Exports waiting behind a crash find the connection already closed.
+    if (profiles.find((p) => p.id === db)?.tables)
+      retire(db, draftTab(db), message);
+  });
   // The native window asks before quitting. Answer at once unless an open
   // transaction or a running query would be lost.
   const quitState = useRef();
-  quitState.current = { profiles, tabs };
+  quitState.current = { profiles, tabs, exports: exports.running.length };
   useEffect(() => {
-    const answer = (op) => window.ipc.postMessage(JSON.stringify({ op }));
+    const answer = (op) => {
+      if (op === "quit") flushSaved();
+      window.ipc.postMessage(JSON.stringify({ op }));
+    };
     window.requestQuit = () => {
       const warning = quitWarning(
         quitState.current.profiles,
         quitState.current.tabs,
+        quitState.current.exports,
       );
       if (!warning) return answer("quit");
       modal({
@@ -225,9 +251,15 @@ function App({ demo, first, session }) {
     };
     return () => delete window.requestQuit;
   }, []);
+  // This runs after the first screen is in place, so the restore worked.
+  useEffect(() => {
+    const timer = setTimeout(() => finishRestore(localStorage));
+    return () => clearTimeout(timer);
+  }, []);
   useSaved(
     "history",
     useMemo(() => snapshotHistory(history), [history]),
+    0,
   );
   const tab = tabs.find((t) => t.id === active) ?? tabs.at(-1);
   const profile =
@@ -259,9 +291,10 @@ function App({ demo, first, session }) {
         ),
       );
     } catch (e) {
-      error(e.message);
+      if (!e.lost) error(e.message);
     }
   }
+  useRecovery(setProfiles);
   const transactions = useTransactions({
     profiles,
     tabs,
@@ -312,28 +345,8 @@ function App({ demo, first, session }) {
         finish({});
         return e.message;
       }
-      finish({ error: e.message, grid: null });
-    }
-  }
-  async function exportTable() {
-    const { db, table, browse, grid, id } = tab;
-    if (tab.busy || !grid?.target) return;
-    change(id, { busy: true, exportNotice: "Exporting table…" });
-    try {
-      const { data } = await call("exporttable", {
-        db,
-        table,
-        browse,
-        target: grid.target,
-      });
-      change(id, {
-        busy: false,
-        exportNotice: data
-          ? "Exported " + data.rows.toLocaleString() + " rows to CSV"
-          : null,
-      });
-    } catch (e) {
-      change(id, { busy: false, exportNotice: e.message });
+      // Rows already on screen outlive the session that read them.
+      finish(e.lost && t.grid ? {} : { error: e.message, grid: null });
     }
   }
   function open(db, table, kind, sql = "", title, view) {
@@ -369,6 +382,53 @@ function App({ demo, first, session }) {
       if (tab?.db === db && tab.table) select(id);
     },
   });
+  const draftTab = (db) => tabs.find((t) => t.db === db && !t.table)?.id;
+  // Keep drafts, discard results that belong to the retired session.
+  function retire(db, id, message) {
+    recoverRoute(db, id);
+    setProfiles((list) =>
+      list.map((p) =>
+        p.id === db
+          ? { ...p, retired: true, tables: undefined, transaction: null }
+          : p,
+      ),
+    );
+    setTabs((list) =>
+      list
+        .filter((t) => t.db !== db || !t.table)
+        .map((t) =>
+          t.db === db
+            ? {
+                ...t,
+                grid: null,
+                source: null,
+                fields: [],
+                error: message,
+              }
+            : t,
+        ),
+    );
+  }
+  // Loading a table or saving a cell can also end in a crash. Query runs
+  // report theirs in the tab, where the editor offers Reconnect, and exports
+  // report theirs through useExports.
+  const { crashed, reopen } = useStableHandlers({
+    reopen: reconnect,
+    crashed({ detail: { op, db, message } }) {
+      if (!["query", "exporttable", "exportquery"].includes(op))
+        endCrashed(db, message);
+    },
+  });
+  function endCrashed(db, message) {
+    const p = profiles.find((p) => p.id === db);
+    if (!p?.tables) return;
+    retire(db, draftTab(db), message);
+    modal({ message, label: "Reconnect", action: () => reopen(p) });
+  }
+  useEffect(() => {
+    crashes.addEventListener("crash", crashed);
+    return () => crashes.removeEventListener("crash", crashed);
+  }, []);
   async function run(sql, plan = false) {
     const { id, db } = tab;
     // The previous result stays on screen, inert, until the new one lands,
@@ -416,35 +476,26 @@ function App({ demo, first, session }) {
       });
       if (e.queued)
         change(id, { busy: false, error: e.message, requestId: null });
-      else replace({ error: e.message, grid: null, source: null, fields: [] });
-      if (e.retired) {
-        recoverRoute(db, id);
-        // Keep drafts, discard results that belong to the retired session.
-        setProfiles((list) =>
-          list.map((p) =>
-            p.id === db
-              ? { ...p, retired: true, tables: undefined, transaction: null }
-              : p,
+      else if (e.lost)
+        // The banner explains it. Earlier results stay to be read or copied.
+        setTabs((prev) =>
+          prev.map((t) =>
+            t.id === id
+              ? {
+                  ...t,
+                  busy: false,
+                  requestId: null,
+                  error: t.grid || !e.lost.sent ? null : e.message,
+                }
+              : t,
           ),
         );
-        setTabs((list) =>
-          list
-            .filter((t) => t.db !== db || !t.table)
-            .map((t) =>
-              t.db === db
-                ? {
-                    ...t,
-                    grid: null,
-                    source: null,
-                    fields: [],
-                    error: e.message,
-                  }
-                : t,
-            ),
-        );
+      else replace({ error: e.message, grid: null, source: null, fields: [] });
+      if (e.retired) {
+        retire(db, id, e.message);
         return;
       }
-      if (e.queued) return;
+      if (e.queued || e.lost) return;
     }
     await transactions.track(db);
     if (!plan && changesSchema(sql)) await refresh(db);
@@ -480,6 +531,8 @@ function App({ demo, first, session }) {
   async function connect(p, url, secret) {
     guardDrafts(p);
     const id = p.id || "db-" + Date.now();
+    const lost = profiles.find((x) => x.id === id && x.lost);
+    let opened = false;
     try {
       await call("open", {
         db: id,
@@ -487,12 +540,15 @@ function App({ demo, first, session }) {
         existing: !!p.id,
         ca: p.ca,
         ssh: sshRequest(p.ssh, secret),
+        readOnly: !!p.readOnly,
       });
+      opened = true;
       sessionLogins.set(id, { key: loginKey(p), url, secret });
       const next = {
         ...p,
         id,
         retired: false,
+        lost: undefined,
         transaction: null,
         scope: await sessionScope({ ...p, id }),
         tables: await catalog(id),
@@ -504,12 +560,21 @@ function App({ demo, first, session }) {
       modal(null);
       if (dialog?.draft) open(id, null, null, dialog.draft.sql);
       else {
-        const previous = resume(route, tabs, id);
-        if (previous) switchTo(previous);
-        else open(id);
+        // Table tabs name relations in the schema the lost session used.
+        const stale = (t) =>
+          lost && lost.scope !== next.scope && t.db === id && t.table;
+        const kept = tabs.filter((t) => !stale(t));
+        if (kept.length < tabs.length)
+          setTabs((prev) => prev.filter((t) => !stale(t)));
+        const previous = resume(route, kept, id);
+        if (!previous) open(id);
+        else if (previous.id !== route.current) switchTo(previous);
+        else if (previous.table && !previous.grid)
+          load(previous, previous.offset);
       }
     } catch (e) {
-      await call("close", { db: id });
+      // While a session is lost its worker keeps saying so.
+      if (opened || !lost) await call("close", { db: id });
       throw e;
     }
   }
@@ -624,7 +689,13 @@ function App({ demo, first, session }) {
         setProfiles((list) =>
           list.map((x) =>
             x.id === p.id
-              ? { ...x, retired: false, tables: undefined, transaction: null }
+              ? {
+                  ...x,
+                  retired: false,
+                  lost: undefined,
+                  tables: undefined,
+                  transaction: null,
+                }
               : x,
           ),
         );
@@ -680,9 +751,12 @@ function App({ demo, first, session }) {
     try {
       const { demo, first } = await openSample();
       setProfiles((list) => [...list.filter((p) => p.id !== demo.id), demo]);
+      save(SAMPLE_REMOVED, false);
+      // Reconnecting after a crash goes back to the drafts already open.
+      const previous = resume(route, tabs, demo.id);
+      if (previous) return switchTo(previous);
       setTabs((prev) => [...prev, first]);
       select(first.id);
-      save(SAMPLE_REMOVED, false);
     } catch (e) {
       error(e.message);
     }
@@ -690,7 +764,7 @@ function App({ demo, first, session }) {
   function choose(p) {
     if (overlay) dismiss();
     if (!p.id) return add();
-    if (!p.tables) return reconnect(p);
+    if (!p.tables) return p.lost ? recover(p) : reconnect(p);
     const previous = resume(route, tabs, p.id);
     if (previous) switchTo(previous);
     else open(p.id);
@@ -699,6 +773,7 @@ function App({ demo, first, session }) {
   // the connection needs a password or the attempt fails.
   async function reconnect(p) {
     if (connecting) return;
+    if (p.id === sample.id) return restoreSample();
     let login = sessionLogins.get(p.id);
     try {
       if (login?.key !== loginKey(p)) login = { url: savedUrl(p), secret: "" };
@@ -712,6 +787,29 @@ function App({ demo, first, session }) {
       await connect(p, login.url, login.secret);
     } catch (e) {
       modal({ connect: true, initial: p, failure: e.message ?? String(e) });
+    } finally {
+      setConnecting(null);
+    }
+  }
+  // Reopens a lost session with the sign-in used earlier in this run. It
+  // never repeats a statement. The dialog opens only when the server asks
+  // for the password again.
+  async function recover(p) {
+    if (connecting) return;
+    const login = sessionLogins.get(p.id);
+    if (login?.key !== loginKey(p)) return reconnect(p);
+    setConnecting(p.id);
+    try {
+      await connect(p, login.url, login.secret);
+    } catch (e) {
+      const failure = e.message ?? String(e);
+      if (signInRefused(failure))
+        return modal({ connect: true, initial: p, failure });
+      setProfiles((list) =>
+        list.map((x) =>
+          x.id === p.id && x.lost ? { ...x, lost: { ...x.lost, failure } } : x,
+        ),
+      );
     } finally {
       setConnecting(null);
     }
@@ -749,25 +847,99 @@ function App({ demo, first, session }) {
     if (overlay) dismiss();
     modal({ settings: page });
   }
-  useWorkspaceKeys({
-    keys: prefs.keys,
-    settings,
+  const editorActions = useRef(null);
+  const actions = {
+    palette: () => modal({ palette: true }),
+    settings: () => settings(),
     zoomIn: () => configure({ zoom: Math.min(140, prefs.zoom + 10) }),
     zoomOut: () => configure({ zoom: Math.max(80, prefs.zoom - 10) }),
     zoomReset: () => configure({ zoom: 100 }),
     findTable,
     add: () => add(),
     showTabs,
-    overlay,
-    dismiss,
     openTab: () => (profile.tables ? open(profile.id) : choose(profile)),
     closeTab: () => tab && closeTab(tab),
     reopenTab,
-    activate: (i) => switchTo(tabs[i]),
-    cycle: (step) => switchTo(neighbor(tabs, tab, step)),
     history: () => showHistory(),
     cancel: () => tab?.requestId && cancelQuery(),
+  };
+  useWorkspaceKeys({
+    ...actions,
+    keys: prefs.keys,
+    overlay,
+    dismiss,
+    activate: (i) => switchTo(tabs[i]),
+    cycle: (step) => switchTo(neighbor(tabs, tab, step)),
   });
+  // Commands the palette offers on top of the ones with shortcuts.
+  const paletteActions = {
+    ...actions,
+    run: () => editorActions.current?.run(),
+    current: () => editorActions.current?.current(),
+    format: () => editorActions.current?.format(),
+    outline: () => editorActions.current?.outline(),
+    files: () => modal({ files: true }),
+    refresh: () => refresh(profile.id),
+    switchSchema: () => modal({ schemas: profile.id }),
+    back: () => travel(back),
+    forward: () => travel(forward),
+    sidebar: () => (side ? dismiss() : toggle(true)),
+    theme: () => sidebar.toggleTheme(),
+  };
+  // Why a command cannot run right now, matching the disabled buttons.
+  function unavailable() {
+    const noQuery = (!tab || tab.table) && "Open a query tab first";
+    const offline =
+      !profile.tables &&
+      (profile.lost
+        ? "The connection was lost. Reconnect first"
+        : "Not connected");
+    const noRun =
+      noQuery ||
+      (tab.busy && "A request is running") ||
+      offline ||
+      (!tab.sql.trim() && "The editor is empty");
+    return {
+      closeTab: tab
+        ? tab.busy && "Wait for this request to finish"
+        : "No tab is open",
+      reopenTab: !closed.length && "No closed tabs",
+      showTabs: !tabs.length && "No tab is open",
+      run: noRun,
+      current: noRun,
+      cancel: !tab?.requestId && "No query is running",
+      zoomIn: prefs.zoom >= 140 && "Already at the largest size",
+      zoomOut: prefs.zoom <= 80 && "Already at the smallest size",
+      zoomReset: prefs.zoom === 100 && "Already at 100%",
+      files: noQuery,
+      format: noQuery,
+      outline: noQuery,
+      refresh: offline,
+      switchSchema:
+        offline || (!canSwitch(profile) && "PostgreSQL and MySQL only"),
+      back: !back && "No earlier tab",
+      forward: !forward && "No later tab",
+    };
+  }
+  function choosePaletteItem({ group, value }) {
+    // Find tables moves into the drawer; everything else leaves it.
+    if (overlay && value !== "findTable") flushSync(dismiss);
+    if (group === "commands") paletteActions[value]();
+    else if (group === "tabs") switchTo(tabs.find((t) => t.id === value));
+    else if (group === "relations") open(value.db, value.name, value.kind);
+    else if (group === "connections")
+      choose(profiles.find((p) => p.id === value));
+    else openRunAsDraft(value);
+  }
+  // Opens an earlier run's SQL in a new tab without executing it.
+  function openRunAsDraft(item) {
+    const source = profiles.find((p) => p.id === item.db);
+    if (!compatible(item, source)) return;
+    if (!source.tables)
+      return modal({ connect: true, initial: source, draft: item });
+    modal(null);
+    open(item.db, null, null, item.sql);
+  }
   const showHistory = () => {
     if (overlay) dismiss();
     modal({ history: true });
@@ -778,6 +950,7 @@ function App({ demo, first, session }) {
     choose,
     lastTitle: (db) => resume(route, tabs, db)?.title,
     settings,
+    palette: () => modal({ palette: true }),
     toggleTheme() {
       configure({ theme: theme === "light" ? "dark" : "light" });
     },
@@ -786,6 +959,7 @@ function App({ demo, first, session }) {
     updates: () => modal({ updates: true }),
     history: showHistory,
     open,
+    startExport: exports.start,
     refresh,
     disconnect,
     error,
@@ -869,15 +1043,31 @@ function App({ demo, first, session }) {
           back={back && (() => travel(back))}
           forward={forward && (() => travel(forward))}
         />
+        {profile.lost && (
+          <Lost
+            profile={profile}
+            busy={connecting === profile.id}
+            reconnect={() => recover(profile)}
+            details={() => modal({ connect: true, initial: profile })}
+          />
+        )}
+        <Exports exports={exports} />
         {tab ? (
           <React.Fragment key={tab.id}>
             {!tab.table && (
               <Editor
+                actions={editorActions}
                 tab={tab}
                 profile={profile}
                 tables={profile.tables}
                 onRun={run}
-                onReconnect={() => modal({ connect: true, initial: profile })}
+                onReconnect={() =>
+                  profile.id === sample.id
+                    ? restoreSample()
+                    : profile.lost
+                      ? recover(profile)
+                      : modal({ connect: true, initial: profile })
+                }
                 onCancel={cancelQuery}
                 onFiles={() => modal({ files: true })}
                 onChange={(sql) => change(tab.id, { sql })}
@@ -895,8 +1085,7 @@ function App({ demo, first, session }) {
                   : (tab.resultVersion ?? 0))
               }
               tab={tab}
-              exportTable={exportTable}
-              dismissExport={() => change(tab.id, { exportNotice: null })}
+              startExport={exports.start}
               openDraft={(sql) => open(tab.db, null, null, sql)}
               patchResult={(row, column, value) => {
                 const index = tab.grid.columns.indexOf(column);
@@ -911,7 +1100,9 @@ function App({ demo, first, session }) {
                 });
               }}
               engine={profile.engine}
-              connection={profile.name}
+              connection={connectionLabel(profile)}
+              lock={writeLock(profile)}
+              offline={!!profile.lost}
               onSchema={async (edit) => {
                 const updateColumn = (part) =>
                   edit.kind === "rename" && part?.column === edit.from
@@ -1029,6 +1220,15 @@ function App({ demo, first, session }) {
           close={() => modal(null)}
         />
       )}
+      {dialog?.palette && (
+        <CommandPalette
+          {...{ profile, profiles, tabs, tab, history }}
+          recent={route.recent}
+          unavailable={unavailable()}
+          close={() => modal(null)}
+          choose={choosePaletteItem}
+        />
+      )}
       {dialog?.history && (
         <History
           {...{ history, profiles, tabs, record }}
@@ -1037,18 +1237,11 @@ function App({ demo, first, session }) {
             modal(null);
             switchTo(t);
           }}
-          draft={(item) => {
-            const source = profiles.find((p) => p.id === item.db);
-            if (!compatible(item, source)) return;
-            if (!source.tables)
-              return modal({ connect: true, initial: source, draft: item });
-            modal(null);
-            open(item.db, null, null, item.sql);
-          }}
+          draft={openRunAsDraft}
         />
       )}
       {dialog?.message && (
-        <Modal
+        <Message
           title={dialog.label || "QueryDeck"}
           close={() => {
             modal(null);
@@ -1077,11 +1270,12 @@ function App({ demo, first, session }) {
               </button>
             )}
           </footer>
-        </Modal>
+        </Message>
       )}
       {dialog?.settings && (
         <Settings
           initial={dialog.settings}
+          engine={profile.engine}
           change={configure}
           close={() => modal(null)}
         />
@@ -1099,8 +1293,43 @@ async function openSample() {
     first: { ...query(sample.id, example), savedSql: example, ...result },
   };
 }
+let attempt = 0;
+// Try again reads the saved drafts afresh, so work done since launch is kept.
+function restart(restore) {
+  // A draft save still waiting must not land after the data is set aside.
+  flushSaved();
+  if (!restore && !setAside(localStorage)) return false;
+  finishRestore(localStorage);
+  start().catch(stopped);
+  return true;
+}
+function show(content) {
+  root.render(
+    <Boundary
+      key={++attempt}
+      area="app"
+      onFail={() => beginRestore(localStorage)}
+      fallback={({ failure }) => (
+        <Stopped failure={failure} restart={restart} />
+      )}
+    >
+      {content}
+    </Boundary>,
+  );
+}
+function stopped(error) {
+  show(
+    <Stopped
+      reason={error?.message}
+      failure={noteError("app", error)}
+      restart={restart}
+    />,
+  );
+}
 async function start() {
   paintStoredTheme();
+  if (unfinishedRestore(localStorage))
+    return show(<Stopped unfinished restart={restart} />);
   const sampleKept = saved(SAMPLE_REMOVED, false) !== true;
   const session = restoreSession(saved("session", null), [
     ...storedProfiles(saved("profiles", [])).map((p) => p.id),
@@ -1110,7 +1339,11 @@ async function start() {
   sequence = Math.max(sequence, highestId(session.tabs.map((t) => t.id)));
   const opened =
     saved(SAMPLE_REMOVED, false) === true ? {} : await openSample();
-  root.render(<App {...opened} session={session} />);
+  const notice =
+    keepUnrestored(localStorage, session) &&
+    "Some saved work could not be restored. Its SQL is kept in Settings, under About.";
+  beginRestore(localStorage);
+  show(<App {...opened} session={session} notice={notice} />);
 }
 const UPDATE_CHECK_MS = 6 * 60 * 60 * 1000;
 function probeUpdates() {
@@ -1120,10 +1353,11 @@ function probeUpdates() {
       if (!release.version) publish({ error: e.message });
     });
 }
+watchErrors(window);
 start()
+  .catch(stopped)
   .then(() => {
     if (window.queryDeckLocalUpdates !== true) return;
     probeUpdates();
     setInterval(probeUpdates, UPDATE_CHECK_MS);
-  })
-  .catch((e) => root.render(<p>Could not start QueryDeck. {e.message}</p>));
+  });

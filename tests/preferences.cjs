@@ -94,3 +94,20 @@ test("standard chords step through tabs and wrap at the ends", async () => {
   assert.equal(neighbor(tabs, undefined, 1), "b");
   assert.equal(neighbor([], "a", 1), undefined);
 });
+
+test("a new default shortcut never displaces a key someone already chose", async () => {
+  const { readPreferences, defaults } = await prefs;
+  assert.equal(defaults.palette, "K");
+  const { palette, ...older } = defaults;
+  assert.equal(readPreferences({ keys: older }).keys.palette, "K");
+  const mine = { ...older, history: "K" };
+  assert.deepEqual(readPreferences({ keys: mine }).keys, {
+    ...mine,
+    palette: "",
+  });
+  // Clearing the palette shortcut sticks.
+  assert.equal(
+    readPreferences({ keys: { ...older, palette: "" } }).keys.palette,
+    "",
+  );
+});

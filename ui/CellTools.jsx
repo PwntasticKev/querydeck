@@ -26,6 +26,7 @@ import {
   toCondition,
 } from "./copyFormats.mjs";
 import { isBinary } from "./rows.mjs";
+import { columnOf } from "./columnWindow.mjs";
 import { prettyJson } from "./valueView.mjs";
 import { ValueViewer } from "./ValueViewer";
 import {
@@ -195,8 +196,8 @@ export function useCellTools({
   function onContextMenu(e) {
     const cell = e.target.closest("td");
     const row = rows[cell?.parentElement.sectionRowIndex];
-    const index = (cell?.cellIndex ?? 0) - 1;
-    if (!row || cell.closest(".editing") || index >= columns.length) return;
+    const index = cell ? columnOf(cell) : -1;
+    if (!row || cell.closest(".editing") || !(index < columns.length)) return;
     e.preventDefault();
     const r = cell.parentElement.sectionRowIndex;
     // Inside a block of cells, act on the block. Outside it, drop the block.
@@ -463,8 +464,8 @@ export function useCellTools({
     if (!cell || cell.closest(".editing")) return;
     if (cell.matches("[data-editable], .row-number")) return;
     const row = rows[cell.parentElement.sectionRowIndex];
-    const index = cell.cellIndex - 1;
-    if (!row || index < 0 || index >= columns.length) return;
+    const index = columnOf(cell);
+    if (!row || !(index >= 0 && index < columns.length)) return;
     window.getSelection()?.removeAllRanges();
     view({ r: cell.parentElement.sectionRowIndex, c: index });
   }

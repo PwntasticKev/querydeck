@@ -1,6 +1,3 @@
-import { syntaxTree } from "@codemirror/language";
-import { MySQL, schemaCompletionSource } from "@codemirror/lang-sql";
-
 // This is a prompt, not a permission boundary. Inspect the source verbatim:
 // quoted semicolons and comments can prompt even when the database ignores them.
 export function reviewReason(sql) {
@@ -58,54 +55,4 @@ function inspectSelect(text) {
       return "This query calls a function that may have side effects. Check what it does before running it.";
   }
   return null;
-}
-
-function columnOption(quote, keywords, [label, detail]) {
-  const keyword = keywords.has(label.toLowerCase());
-  const apply =
-    !keyword && /^[a-z_][a-z0-9_]*$/.test(label)
-      ? label
-      : quote + label.replaceAll(quote, quote + quote) + quote;
-  return { label, type: "property", detail, apply };
-}
-
-// Delegate dialect-aware alias resolution to CodeMirror. Each table has a
-// single marker until the user actually asks to complete its columns.
-export function columnSource(dialect, tables, loadColumns) {
-  // Share the alias resolver across tabs, but scope fetched columns to
-  // the editor that requested them. Closing a tab releases its cache.
-  const caches = new WeakMap();
-  const keywords = new Set(dialect.spec.keywords?.toLowerCase().split(" "));
-  const quote = dialect === MySQL ? "`" : '"';
-  const schema = Object.fromEntries(
-    tables.map(([table]) => [
-      table.replaceAll(".", "\\."),
-      [{ label: table, table }],
-    ]),
-  );
-  const resolve = schemaCompletionSource({ dialect, schema });
-  return async (context) => {
-    const node = syntaxTree(context.state).resolveInner(context.pos, -1);
-    if (![".", "Identifier", "Keyword"].includes(node.name)) return null;
-    const match = resolve(context);
-    const table = match?.options[0]?.table;
-    if (!table || context.aborted) return null;
-    const owner = context.view ?? resolve;
-    if (!caches.has(owner)) caches.set(owner, new Map());
-    const cache = caches.get(owner);
-    if (!cache.has(table)) {
-      cache.set(
-        table,
-        loadColumns(table)
-          .then((rows) => rows.map((row) => columnOption(quote, keywords, row)))
-          .catch((error) => {
-            cache.delete(table);
-            console.warn("Could not complete columns", error.message);
-            return [];
-          }),
-      );
-    }
-    const options = await cache.get(table);
-    return context.aborted || !options.length ? null : { ...match, options };
-  };
 }

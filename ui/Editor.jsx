@@ -1,7 +1,12 @@
 import { showMinimap } from "@replit/codemirror-minimap";
 import { Preferences, useHints } from "./Preferences";
 import { commandFor } from "./preferences.mjs";
-import React, { useLayoutEffect, useRef, useState } from "react";
+import React, {
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import QueryDivider from "./QueryDivider";
 import { Compartment, Prec, StateEffect, StateField } from "@codemirror/state";
 import { call } from "./ipc";
@@ -9,10 +14,15 @@ import { explain, documentStatement } from "./outline.mjs";
 import Outline from "./Outline";
 import RunOptions from "./RunOptions";
 import "./outline.css";
-import { reviewReason, columnSource } from "./manual.mjs";
+import { reviewReason } from "./manual.mjs";
+import { completionExtension, finishWord } from "./completionSource.mjs";
+import { visibleState } from "./transaction.mjs";
 import Review from "./Review";
+import { dangers } from "./danger.mjs";
+import { isProduction } from "./safety.mjs";
+import { ConnectionTags } from "./ConnectionTags";
 import { basicSetup } from "codemirror";
-import { Decoration, EditorView } from "@codemirror/view";
+import { Decoration, EditorView, keymap } from "@codemirror/view";
 import { sql, SQLite, PostgreSQL, MySQL } from "@codemirror/lang-sql";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { tags } from "@lezer/highlight";
@@ -115,22 +125,31 @@ export function Preview({ options }) {
 }
 const metadata = new Compartment();
 const dialects = { SQLite, PostgreSQL, MySQL };
+// What the session of each mounted editor is doing, for completion.
+const sessions = new WeakMap();
+// The catalog each connection has now. None once its session has ended.
+const catalogs = new Map();
+// A details query can fail on older servers, and PostgreSQL would then abort
+// the user's open transaction. Leave the session alone while one may be open.
+function canReadKeys(view) {
+  const { engine, transaction, busy } = sessions.get(view)?.current ?? {};
+  return engine !== "PostgreSQL" || !(busy || visibleState(transaction));
+}
 function build(tables, engine, db) {
-  const dialect = dialects[engine];
-  const columns = columnSource(
-    dialect,
+  return completionExtension({
+    dialect: dialects[engine],
+    engine,
     tables,
-    async (table) => (await call("columns", { db, table })).data.rows,
-  );
-  return [
-    sql({
-      dialect,
-      schema: Object.fromEntries(tables.map(([name]) => [name, []])),
-    }),
-    dialect.language.data.of({ autocomplete: columns }),
-  ];
+    canReadKeys,
+    async request(op, args) {
+      // Typing must not send lookups into a session that is gone.
+      if (catalogs.get(db) !== tables) throw new Error("Not connected.");
+      return (await call(op, { db, ...args })).data;
+    },
+  });
 }
 export function Editor({
+  actions,
   tab,
   profile,
   tables,
@@ -161,8 +180,15 @@ export function Editor({
   // Cached per catalog array, engine and connection: switching tabs or
   // re-rendering on keystrokes reuses it; a catalog refresh rebuilds it.
   const schema = schemaExtension(tables, profile.engine, tab.db, build);
+  catalogs.set(tab.db, tables);
   const box = useRef(),
     view = useRef();
+  const session = useRef();
+  session.current = {
+    engine: profile.engine,
+    transaction: profile.transaction,
+    busy: tab.busy,
+  };
   useLayoutEffect(() => {
     const previous = tab.editor.current;
     const editor = new EditorView({
@@ -171,6 +197,7 @@ export function Editor({
       parent: box.current,
       doc: tab.sql,
       extensions: [
+        Prec.highest(keymap.of([{ key: "Enter", run: finishWord }])),
         basicSetup,
         sectionHighlight,
         nameDrop,
@@ -183,17 +210,22 @@ export function Editor({
         }),
       ],
       dispatchTransactions(transactions, instance) {
-        instance.update(transactions);
+        try {
+          instance.update(transactions);
+        } finally {
+          // Even when drawing fails, the draft keeps the text just typed.
+          if (transactions.some((tr) => tr.docChanged))
+            onChange(instance.state.doc.toString());
+        }
         if (transactions.some((tr) => tr.selection || tr.docChanged)) {
           setSelected(!instance.state.selection.main.empty);
           const pos = instance.state.selection.main;
           follow((old) => (old === null ? null : pos));
         }
-        if (transactions.some((tr) => tr.docChanged))
-          onChange(instance.state.doc.toString());
       },
     });
     view.current = editor;
+    sessions.set(editor, session);
     tab.editor.current = null;
     if (previous?.outline) follow(editor.state.selection.main);
     // Switching tabs destroys the old editor, which drops focus to the page.
@@ -261,11 +293,15 @@ export function Editor({
     }
     if (!text.trim()) return;
     // Run current is a deliberate, single-statement chord: skip the review.
-    const reason = mode === "current" && !reviewed ? null : reviewReason(text);
+    // Not on production, where a caret one line off can reach live data.
+    const production = isProduction(profile);
+    const direct = mode === "current" && !reviewed && !production;
+    const reason = direct ? null : reviewReason(text);
     if (!reason) return onRun(text);
     const pending = {
       reason,
       text,
+      dangers: production ? dangers(text, profile.engine) : [],
       label: current
         ? "Current statement"
         : selected
@@ -310,6 +346,14 @@ export function Editor({
       onError(e.message);
     }
   }
+  // The command palette uses these buttons' handlers. Both runs go through
+  // the write review.
+  useImperativeHandle(actions, () => ({
+    run: () => run(),
+    current: () => run("current", true),
+    format: prettify,
+    outline: () => follow(view.current.state.selection.main),
+  }));
   return (
     <>
       <section
@@ -330,7 +374,7 @@ export function Editor({
         }}
       >
         <div className="tools">
-          {profile.retired ? (
+          {profile.retired && !profile.lost ? (
             <button className="primary" onClick={onReconnect}>
               Reconnect
             </button>
@@ -357,7 +401,7 @@ export function Editor({
               selected={selected}
               run={run}
               busy={tab.busy}
-              disabled={tab.busy || !tab.sql.trim()}
+              disabled={tab.busy || !tab.sql.trim() || !!profile.lost}
             />
           )}
           <div className="tool-group" role="group" aria-label="Editor tools">
@@ -390,6 +434,7 @@ export function Editor({
             <span className="wide">{profile.engine}</span>
             <span className="narrow">{profile.name}</span>
           </span>
+          <ConnectionTags profile={profile} />
         </div>
         <div className="editor-body">
           <div

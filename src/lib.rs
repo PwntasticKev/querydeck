@@ -1,19 +1,24 @@
 use fallible_iterator::FallibleIterator;
 pub mod bridge;
 mod browse;
+mod crash;
 mod details;
 pub mod diagnose;
-mod export;
+pub mod export;
+mod export_format;
+mod liveness;
 mod mysql_reach;
 mod paging;
 mod pg_stream;
+mod read_only;
 mod remote_cancel;
 mod row;
 mod schema;
 mod server;
-pub mod ssh;
 mod session;
+pub mod ssh;
 mod table_script;
+pub use export_format::Format as ExportFormat;
 pub use session::Transaction;
 #[derive(Serialize)]
 struct Page {
@@ -76,7 +81,7 @@ impl Page {
     }
 }
 pub enum Database {
-    Local(Connection),
+    Local(read_only::LocalFile),
     Remote(Box<Server>, bool),
 }
 type Result<T> = std::result::Result<T, String>;
@@ -91,13 +96,14 @@ fn ident(s: &str) -> String {
 }
 impl Database {
     pub fn connect(url: &str) -> Result<Self> {
-        Self::open(url, false, None, None)
+        Self::open(url, false, None, None, false)
     }
     fn open(
         url: &str,
         existing: bool,
         ca: Option<&str>,
         ssh: Option<ssh::Request>,
+        read_only: bool,
     ) -> Result<Self> {
         let ca = ca.filter(|s| !s.trim().is_empty());
         if url.starts_with("postgres://")
@@ -105,10 +111,14 @@ impl Database {
             || url.starts_with("mysql://")
         {
             let ssh = ssh.map(ssh::Request::validate).transpose()?;
-            return Ok(Self::Remote(
+            let mut db = Self::Remote(
                 Box::new(Server::connect(url, ca, ssh)?),
                 url.starts_with("mysql://"),
-            ));
+            );
+            if read_only {
+                db.begin_read_only()?;
+            }
+            return Ok(db);
         }
         if ssh.is_some() {
             return Err("SQLite files do not use SSH. Turn off the SSH tunnel.".into());
@@ -122,7 +132,9 @@ impl Database {
         if ca.is_some() {
             return Err("SQLite files do not use TLS. Clear the CA bundle.".into());
         }
-        let conn = if existing && url != ":memory:" {
+        let conn = if read_only {
+            Self::open_read_only_file(url)?
+        } else if existing && url != ":memory:" {
             Connection::open_with_flags(url, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE).map_err(
                 |e| format!("Cannot reopen this SQLite file. Check its path and permissions. {e}"),
             )?
@@ -135,7 +147,7 @@ impl Database {
             .map_err(err)?;
         conn.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))
             .map_err(err)?;
-        Ok(Self::Local(conn))
+        Ok(Self::Local(read_only::LocalFile::new(conn, read_only)))
     }
     pub fn query(&mut self, sql: &str) -> Result<Grid> {
         let conn = match self {

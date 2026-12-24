@@ -12,12 +12,16 @@ use std::{
     pin::{Pin, pin},
 };
 use tokio::runtime::{Builder, Runtime};
-use tokio_postgres::{Client, Config, Error, SimpleQueryMessage, types::ToSql};
+use tokio_postgres::{
+    Client, Config, Error, SimpleQueryMessage,
+    types::{ToSql, Type},
+};
 
 type Driver = Pin<Box<dyn Future<Output = Result<(), Error>> + Send>>;
 
 pub struct PgSession {
     pub(crate) control: crate::remote_cancel::Control,
+    pub(crate) read_only: bool,
     runtime: Runtime,
     driver: Option<Driver>,
     client: Option<Client>,
@@ -62,11 +66,36 @@ impl PgSession {
         Ok(Self {
             // Cancellation reaches the server through the same tunnel.
             control: crate::remote_cancel::Control::Pg(client.cancel_token(), tls),
+            read_only: false,
             runtime,
             driver: Some(Box::pin(connection)),
             client: Some(client),
             _tunnel: tunnel,
         })
+    }
+
+    /// False once the connection has ended. A silent end shows up only when
+    /// something is next sent.
+    pub fn is_open(&self) -> bool {
+        self.driver.is_some()
+    }
+
+    /// Whether the server replies to an empty request in time. A session that
+    /// does not is closed, since a late reply would confuse the next request.
+    pub fn answers(&mut self, limit: std::time::Duration) -> bool {
+        let Some(client) = self.client.as_ref() else {
+            return false;
+        };
+        let replied = run(&self.runtime, &mut self.driver, async {
+            match tokio::time::timeout(limit, client.batch_execute("")).await {
+                Ok(reply) => reply.map(|()| true),
+                Err(_) => Ok(false),
+            }
+        });
+        if replied != Ok(true) {
+            self.driver = None;
+        }
+        self.is_open()
     }
 
     // Drain even after the display limit. Later statements and errors
@@ -83,6 +112,20 @@ impl PgSession {
                 visit(message);
             }
             Ok(())
+        })
+    }
+
+    /// The names and types of a statement's result columns. The server parses
+    /// the statement without running it, and refuses more than one.
+    pub fn describe(&mut self, sql: &str) -> Result<Vec<(String, Type)>, String> {
+        let client = self.client.as_ref().ok_or_else(closed)?;
+        run(&self.runtime, &mut self.driver, async {
+            let statement = client.prepare(sql).await?;
+            Ok(statement
+                .columns()
+                .iter()
+                .map(|c| (c.name().to_owned(), c.type_().clone()))
+                .collect())
         })
     }
 
@@ -112,6 +155,17 @@ fn closed() -> String {
     "The PostgreSQL connection is closed. Reconnect to continue.".into()
 }
 
+// PostgreSQL closes the connection after any FATAL or PANIC error, such as a
+// shutdown or an idle timeout. The socket itself may report it only later.
+fn ends_session(error: &Error) -> bool {
+    use tokio_postgres::error::Severity;
+    error.is_closed()
+        || error
+            .as_db_error()
+            .and_then(|e| e.parsed_severity())
+            .is_some_and(|s| matches!(s, Severity::Fatal | Severity::Panic))
+}
+
 fn run<T>(
     runtime: &Runtime,
     driver: &mut Option<Driver>,
@@ -122,7 +176,9 @@ fn run<T>(
     match runtime.block_on(select(socket, pin!(request))) {
         Either::Left((result, _)) => Err(result.err().map(pg_error).unwrap_or_else(closed)),
         Either::Right((result, socket)) => {
-            *driver = Some(socket);
+            if !result.as_ref().is_err_and(ends_session) {
+                *driver = Some(socket);
+            }
             result.map_err(pg_error)
         }
     }

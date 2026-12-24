@@ -60,7 +60,7 @@ fn browse_and_edit_remote_tables() {
         send(json!({"op":"query","sql":script["sql"]}));
         assert_eq!(
             send(json!({"op":"query","sql":"SELECT * FROM script_test ORDER BY id"}))["rows"],
-            json!([["12","O'Neil","24"],["34",null,"68"]])
+            json!([["12", "O'Neil", "24"], ["34", null, "68"]])
         );
         send(json!({"op":"query","sql":"DROP TABLE script_test"}));
         for sql in [

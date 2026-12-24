@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { Modal } from "./shared";
 import "./tabTools.css";
+import { contained } from "./Boundary";
 
 export function TabActions({
   target,
@@ -84,7 +85,7 @@ export function TabActions({
     </ContextMenu>
   );
 }
-export function RenameTab({ tab, change, close }) {
+function RenameTabDialog({ tab, change, close }) {
   const [name, set] = useState(tab.title);
   return (
     <Modal initialFocus="input" title="Rename tab" close={close}>
@@ -122,7 +123,7 @@ export function RenameTab({ tab, change, close }) {
     </Modal>
   );
 }
-export function OpenTabs({ tabs, tab, profiles, switchTo, close }) {
+function OpenTabsDialog({ tabs, tab, profiles, switchTo, close }) {
   const [text, set] = useState("");
   const [selected, pick] = useState(null);
   const list = useRef(null);
@@ -210,3 +211,5 @@ export function OpenTabs({ tabs, tab, profiles, switchTo, close }) {
     </Modal>
   );
 }
+export const RenameTab = contained(RenameTabDialog, "dialog");
+export const OpenTabs = contained(OpenTabsDialog, "dialog");

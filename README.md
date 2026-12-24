@@ -26,7 +26,7 @@ SQLite, PostgreSQL and MySQL in one native window. No account, no cloud, no tele
 
 - **Truly local.** SQLite, sample data, the UI and its assets all ship inside one executable. There is no HTTP server, hosted backend, telemetry or cloud sync. Open it on a plane.
 - **Fast by design.** A Rust core talks to a React and CodeMirror UI through in-process messages, not a network. Local queries often return in under a millisecond, and [the numbers are measured, not guessed](PERFORMANCE.md).
-- **Safe writes.** Every edit, insert, delete and schema change shows you the exact SQL first, checks the original values before writing, and tells you when a transaction is open.
+- **Safe writes.** Every edit, insert, delete and schema change shows you the exact SQL first, checks the original values before writing, and tells you when a transaction is open. Connections can be [read only](docs/USER-GUIDE.md#read-only-connections), and production ones get a stricter review.
 - **Real connections.** PostgreSQL and MySQL use verified TLS by default, with SSH tunnels through your system OpenSSH and strict host key checks. Presets for MariaDB, CockroachDB, Amazon RDS and Aurora.
 - **Yours to shape.** Light, dark and dimmed themes, nine accent colors, your own font and zoom, a configurable SQL editor and rebindable shortcuts.
 
@@ -65,7 +65,7 @@ See columns, indexes, primary, unique, foreign key and check constraints, and th
 
 ### Query history that keeps up
 
-Every manual run is kept for the session with its timing, row count and outcome. Search it, filter by connection or status, pin favorites, or reopen any query as a draft.
+Every manual run is kept on your device with its timing, row count and outcome. Search it, filter by connection or status, pin favorites, or reopen any query as a draft.
 
 <img alt="The query history dialog with four completed Storefront queries and the details of the latest run" src="docs/media/readme/history.png">
 
@@ -91,6 +91,7 @@ SQLite files, PostgreSQL, MySQL, MariaDB, CockroachDB and Amazon RDS or Aurora. 
 
 | Action                        | macOS                 | Windows                 |
 | ----------------------------- | --------------------- | ----------------------- |
+| Command palette               | `Cmd` `K`             | `Ctrl` `K`              |
 | Run selection or whole editor | `Cmd` `Enter`         | `Ctrl` `Enter`          |
 | Run statement at the cursor   | `Cmd` `Shift` `Enter` | `Ctrl` `Shift` `Enter`  |
 | New query / close tab         | `Cmd` `T` / `Cmd` `W` | `Ctrl` `T` / `Ctrl` `W` |
@@ -107,7 +108,7 @@ Every binding can be changed under Settings, Shortcuts.
 ## Your data stays yours
 
 - Release builds check GitHub for a newer QueryDeck at launch and every six hours. That request carries no connection, query or usage data. Development builds never check.
-- Connection profiles, the theme and preferences live in local WebView storage. **Passwords, SQL drafts, history and results are never saved** to profiles. Drafts and history clear when you quit.
+- Connection profiles, the theme, preferences, open query tabs and query history live in local WebView storage, so your drafts come back after a restart. **Passwords and results are never saved.**
 - Saved profiles start disconnected. Server connections talk only to the database you chose. For fully offline use, stick to local SQLite files or in-memory databases.
 
 Every detail, from cancellation semantics to TLS rules and editable result sets, is in the [user guide](docs/USER-GUIDE.md).

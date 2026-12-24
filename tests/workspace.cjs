@@ -130,23 +130,23 @@ exports.table = async ({ page, btn, snap, pageRequests }) => {
   await btn("Clear filter").click();
   await btn("Switch theme").click();
   await snap("workspace-table-dark");
-  await btn("Export CSV").click();
+  await btn("Export data").click();
   await snap("export-dark");
   await page.keyboard.press("Escape");
   await btn("Switch theme").click();
   await snap("workspace-table-light");
-  await btn("Export CSV").click();
+  await btn("Export data").click();
   await btn("Export table").waitFor();
   await snap("export-table");
   await btn("Export table").click();
   await btn("Export table").waitFor({ state: "detached" });
   await page.setViewportSize({ width: 390, height: 844 });
-  const glyph = await btn("Export CSV").locator("svg").boundingBox();
+  const glyph = await btn("Export data").locator("svg").boundingBox();
   assert.ok(
     glyph && glyph.x + glyph.width <= 390,
     "Export icon must be visible on mobile",
   );
-  await btn("Export CSV").click();
+  await btn("Export data").click();
   await snap("export-mobile");
   await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 1380, height: 860 });
