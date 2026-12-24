@@ -14,10 +14,12 @@ import { explain, documentStatement } from "./outline.mjs";
 import Outline from "./Outline";
 import RunOptions from "./RunOptions";
 import "./outline.css";
-import { reviewReason, columnSource } from "./manual.mjs";
+import { reviewReason } from "./manual.mjs";
+import { completionExtension, finishWord } from "./completionSource.mjs";
+import { visibleState } from "./transaction.mjs";
 import Review from "./Review";
 import { basicSetup } from "codemirror";
-import { Decoration, EditorView } from "@codemirror/view";
+import { Decoration, EditorView, keymap } from "@codemirror/view";
 import { sql, SQLite, PostgreSQL, MySQL } from "@codemirror/lang-sql";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { tags } from "@lezer/highlight";
@@ -120,20 +122,22 @@ export function Preview({ options }) {
 }
 const metadata = new Compartment();
 const dialects = { SQLite, PostgreSQL, MySQL };
+// What the session of each mounted editor is doing, for completion.
+const sessions = new WeakMap();
+// A details query can fail on older servers, and PostgreSQL would then abort
+// the user's open transaction. Leave the session alone while one may be open.
+function canReadKeys(view) {
+  const { engine, transaction, busy } = sessions.get(view)?.current ?? {};
+  return engine !== "PostgreSQL" || !(busy || visibleState(transaction));
+}
 function build(tables, engine, db) {
-  const dialect = dialects[engine];
-  const columns = columnSource(
-    dialect,
+  return completionExtension({
+    dialect: dialects[engine],
+    engine,
     tables,
-    async (table) => (await call("columns", { db, table })).data.rows,
-  );
-  return [
-    sql({
-      dialect,
-      schema: Object.fromEntries(tables.map(([name]) => [name, []])),
-    }),
-    dialect.language.data.of({ autocomplete: columns }),
-  ];
+    canReadKeys,
+    request: async (op, args) => (await call(op, { db, ...args })).data,
+  });
 }
 export function Editor({
   actions,
@@ -169,6 +173,12 @@ export function Editor({
   const schema = schemaExtension(tables, profile.engine, tab.db, build);
   const box = useRef(),
     view = useRef();
+  const session = useRef();
+  session.current = {
+    engine: profile.engine,
+    transaction: profile.transaction,
+    busy: tab.busy,
+  };
   useLayoutEffect(() => {
     const previous = tab.editor.current;
     const editor = new EditorView({
@@ -177,6 +187,7 @@ export function Editor({
       parent: box.current,
       doc: tab.sql,
       extensions: [
+        Prec.highest(keymap.of([{ key: "Enter", run: finishWord }])),
         basicSetup,
         sectionHighlight,
         nameDrop,
@@ -200,6 +211,7 @@ export function Editor({
       },
     });
     view.current = editor;
+    sessions.set(editor, session);
     tab.editor.current = null;
     if (previous?.outline) follow(editor.state.selection.main);
     // Switching tabs destroys the old editor, which drops focus to the page.
