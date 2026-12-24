@@ -399,6 +399,7 @@ export const Sidebar = memo(function Sidebar({
   theme,
   toggleTheme,
   settings,
+  palette,
   collapse,
   add,
   history,
@@ -509,6 +510,12 @@ export const Sidebar = memo(function Sidebar({
         <Mark />
         QueryDeck
         <div className="spacer" />
+        <Icon
+          glyph={Search}
+          label="Command palette"
+          title={"Command palette" + hint("palette")}
+          onClick={palette}
+        />
         <Icon glyph={PanelLeft} label="Hide sidebar" onClick={collapse} />
       </header>
       <div className="sidebar-body">

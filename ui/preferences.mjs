@@ -1,4 +1,5 @@
 export const commands = {
+  palette: ["Command palette", "K"],
   settings: ["Open settings", ","],
   openTab: ["New query", "T"],
   closeTab: ["Close tab", "W"],
@@ -17,6 +18,9 @@ export const commands = {
 export const defaults = Object.fromEntries(
   Object.entries(commands).map(([id, [, key]]) => [id, key]),
 );
+// Shortcuts added after bindings could be saved. An older choice of the same
+// key wins, and the newer command starts unassigned.
+const added = ["palette"];
 export const editorDefaults = {
   palette: "Auto",
   font: "",
@@ -57,6 +61,14 @@ export function readPreferences(raw, legacy) {
     const key = raw?.keys?.[id];
     if (typeof key === "string" && (!key || validKey(key))) keys[id] = key;
   }
+  for (const id of added)
+    if (
+      raw?.keys?.[id] === undefined &&
+      Object.keys(keys).some(
+        (other) => other !== id && keys[other] === keys[id],
+      )
+    )
+      keys[id] = "";
   const assigned = Object.values(keys).filter(Boolean);
   const theme = raw?.theme ?? legacy;
   return {

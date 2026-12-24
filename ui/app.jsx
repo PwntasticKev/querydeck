@@ -21,6 +21,7 @@ import React, {
   useMemo,
   useSyncExternalStore,
 } from "react";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 
 import { Updates } from "./Updates";
@@ -55,6 +56,8 @@ import { useStableHandlers } from "./stable";
 import { useTransactions } from "./Transaction";
 import { disconnectNote, quitWarning } from "./transaction.mjs";
 import { SchemaPicker } from "./SchemaPicker";
+import { canSwitch } from "./schemaSwitch.mjs";
+import { CommandPalette } from "./CommandPalette";
 import { TextMenu } from "./TextMenu";
 import "./style.css";
 import "./studio.css";
@@ -742,25 +745,94 @@ function App({ demo, first, session }) {
     if (overlay) dismiss();
     modal({ settings: page });
   }
-  useWorkspaceKeys({
-    keys: prefs.keys,
-    settings,
+  const editorActions = useRef(null);
+  const actions = {
+    palette: () => modal({ palette: true }),
+    settings: () => settings(),
     zoomIn: () => configure({ zoom: Math.min(140, prefs.zoom + 10) }),
     zoomOut: () => configure({ zoom: Math.max(80, prefs.zoom - 10) }),
     zoomReset: () => configure({ zoom: 100 }),
     findTable,
     add: () => add(),
     showTabs,
-    overlay,
-    dismiss,
     openTab: () => (profile.tables ? open(profile.id) : choose(profile)),
     closeTab: () => tab && closeTab(tab),
     reopenTab,
-    activate: (i) => switchTo(tabs[i]),
-    cycle: (step) => switchTo(neighbor(tabs, tab, step)),
     history: () => showHistory(),
     cancel: () => tab?.requestId && cancelQuery(),
+  };
+  useWorkspaceKeys({
+    ...actions,
+    keys: prefs.keys,
+    overlay,
+    dismiss,
+    activate: (i) => switchTo(tabs[i]),
+    cycle: (step) => switchTo(neighbor(tabs, tab, step)),
   });
+  // Commands the palette offers on top of the ones with shortcuts.
+  const paletteActions = {
+    ...actions,
+    run: () => editorActions.current?.run(),
+    current: () => editorActions.current?.current(),
+    format: () => editorActions.current?.format(),
+    outline: () => editorActions.current?.outline(),
+    files: () => modal({ files: true }),
+    refresh: () => refresh(profile.id),
+    switchSchema: () => modal({ schemas: profile.id }),
+    back: () => travel(back),
+    forward: () => travel(forward),
+    sidebar: () => (side ? dismiss() : toggle(true)),
+    theme: () => sidebar.toggleTheme(),
+  };
+  // Why a command cannot run right now, matching the disabled buttons.
+  function unavailable() {
+    const noQuery = (!tab || tab.table) && "Open a query tab first";
+    const noRun =
+      noQuery ||
+      (tab.busy && "A request is running") ||
+      (!tab.sql.trim() && "The editor is empty");
+    const offline = !profile.tables && "Not connected";
+    return {
+      closeTab: tab
+        ? tab.busy && "Wait for this request to finish"
+        : "No tab is open",
+      reopenTab: !closed.length && "No closed tabs",
+      showTabs: !tabs.length && "No tab is open",
+      run: noRun,
+      current: noRun,
+      cancel: !tab?.requestId && "No query is running",
+      zoomIn: prefs.zoom >= 140 && "Already at the largest size",
+      zoomOut: prefs.zoom <= 80 && "Already at the smallest size",
+      zoomReset: prefs.zoom === 100 && "Already at 100%",
+      files: noQuery,
+      format: noQuery,
+      outline: noQuery,
+      refresh: offline,
+      switchSchema:
+        offline || (!canSwitch(profile) && "PostgreSQL and MySQL only"),
+      back: !back && "No earlier tab",
+      forward: !forward && "No later tab",
+    };
+  }
+  function choosePaletteItem({ group, value }) {
+    // Find tables moves into the drawer; everything else leaves it.
+    if (overlay && value !== "findTable") flushSync(dismiss);
+    if (group === "commands") paletteActions[value]();
+    else if (group === "tabs") switchTo(tabs.find((t) => t.id === value));
+    else if (group === "relations") open(value.db, value.name, value.kind);
+    else if (group === "connections")
+      choose(profiles.find((p) => p.id === value));
+    else openRunAsDraft(value);
+  }
+  // Opens an earlier run's SQL in a new tab without executing it.
+  function openRunAsDraft(item) {
+    const source = profiles.find((p) => p.id === item.db);
+    if (!compatible(item, source)) return;
+    if (!source.tables)
+      return modal({ connect: true, initial: source, draft: item });
+    modal(null);
+    open(item.db, null, null, item.sql);
+  }
   const showHistory = () => {
     if (overlay) dismiss();
     modal({ history: true });
@@ -771,6 +843,7 @@ function App({ demo, first, session }) {
     choose,
     lastTitle: (db) => resume(route, tabs, db)?.title,
     settings,
+    palette: () => modal({ palette: true }),
     toggleTheme() {
       configure({ theme: theme === "light" ? "dark" : "light" });
     },
@@ -866,6 +939,7 @@ function App({ demo, first, session }) {
           <React.Fragment key={tab.id}>
             {!tab.table && (
               <Editor
+                actions={editorActions}
                 tab={tab}
                 profile={profile}
                 tables={profile.tables}
@@ -1022,6 +1096,15 @@ function App({ demo, first, session }) {
           close={() => modal(null)}
         />
       )}
+      {dialog?.palette && (
+        <CommandPalette
+          {...{ profile, profiles, tabs, tab, history }}
+          recent={route.recent}
+          unavailable={unavailable()}
+          close={() => modal(null)}
+          choose={choosePaletteItem}
+        />
+      )}
       {dialog?.history && (
         <History
           {...{ history, profiles, tabs, record }}
@@ -1030,14 +1113,7 @@ function App({ demo, first, session }) {
             modal(null);
             switchTo(t);
           }}
-          draft={(item) => {
-            const source = profiles.find((p) => p.id === item.db);
-            if (!compatible(item, source)) return;
-            if (!source.tables)
-              return modal({ connect: true, initial: source, draft: item });
-            modal(null);
-            open(item.db, null, null, item.sql);
-          }}
+          draft={openRunAsDraft}
         />
       )}
       {dialog?.message && (
