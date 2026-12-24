@@ -26,13 +26,17 @@ export function toTsv(columns, rows) {
     .join("\n");
 }
 
-// Repeated headings, such as two joined id columns, keep every value.
+// Repeated headings, such as two joined id columns, keep every value. The
+// suffix skips names that are taken, as in src/export_format.rs.
 export function uniqueKeys(columns) {
-  const seen = new Map();
+  const taken = new Set(columns);
+  const used = new Set();
   return columns.map((name) => {
-    const n = (seen.get(name) ?? 0) + 1;
-    seen.set(name, n);
-    return n === 1 ? name : name + "_" + n;
+    let key = name;
+    for (let n = 2; used.has(key) || (key !== name && taken.has(key)); n++)
+      key = name + "_" + n;
+    used.add(key);
+    return key;
   });
 }
 

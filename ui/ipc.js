@@ -4,6 +4,8 @@ const pending = new Map();
 window.receive = (reply) => {
   const job = pending.get(reply.id);
   if (!job) return;
+  // A running export reports how far it is before its final reply.
+  if (reply.progress) return job.onProgress?.(reply.progress);
   pending.delete(reply.id);
   if (reply.cancelled)
     job.reject(
@@ -27,11 +29,11 @@ window.receive = (reply) => {
 // transaction. Listeners re-check the session once each one settles.
 export const writes = new EventTarget();
 const writeOps = new Set(["edit", "applyrow", "applycolumn"]);
-export function call(op, args = {}, onStart) {
+export function call(op, args = {}, onStart, onProgress) {
   const id = ++serial;
   onStart?.(id);
   const reply = new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject });
+    pending.set(id, { resolve, reject, onProgress });
     try {
       window.ipc.postMessage(JSON.stringify({ id, op, ...args }));
     } catch (e) {
@@ -70,10 +72,11 @@ export function store(key, json) {
 // Retire its promise immediately so the tab need not wait for the query ahead.
 export async function cancelRequest(db, requestId) {
   const { data } = await call("cancel", { db, requestId });
-  if (data.state !== "queued") return;
+  if (data.state !== "queued") return data.state;
   const job = pending.get(requestId);
   pending.delete(requestId);
   job?.reject(
     Object.assign(new Error("Cancelled before execution."), { queued: true }),
   );
+  return data.state;
 }

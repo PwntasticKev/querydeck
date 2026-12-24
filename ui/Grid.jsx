@@ -436,8 +436,7 @@ function Results({
   onSchema,
   patchResult,
   openDraft,
-  exportTable,
-  dismissExport,
+  startExport,
 }) {
   const { focusEditable } = useStableHandlers({ focusEditable: stepEditable });
   const editor = useCellEditor({ tab, load, patchResult, focusEditable });
@@ -814,6 +813,10 @@ function Results({
   });
   const { mounted, sizes } = windowed;
   const fullTable = tab.kind === "table" && !schema;
+  // A query result can be exported in full only from the SQL that made it.
+  const exportable =
+    !!grid?.columns?.length &&
+    (table ? fullTable && !!grid.target : !!tab.ran && !tab.plan);
   // Only a verified source names a table for SQL INSERT copies.
   const copyTarget =
     tab.kind === "table" || tab.source ? grid?.target : undefined;
@@ -1170,12 +1173,12 @@ function Results({
             />
           )}
           <button
-            onClick={fullTable ? () => choose(true) : exportFile}
-            aria-label={fullTable ? "Export CSV" : undefined}
+            onClick={exportable ? () => choose(true) : exportFile}
+            aria-label={exportable ? "Export data" : undefined}
             disabled={busy || !columns.length}
             title={
-              fullTable
-                ? "Export this page or the whole table as CSV"
+              exportable
+                ? "Export these rows or everything as CSV, JSON or SQL"
                 : table && !schema
                   ? "Export only this page (" + visible.length + " rows) as CSV"
                   : "Export all filtered rows in this result as CSV"
@@ -1188,31 +1191,34 @@ function Results({
           </button>
         </div>
       )}
-      {chooseExport && fullTable && grid && (
+      {chooseExport && exportable && (
         <ExportTable
-          tab={tab}
+          name={table ?? tab.title}
           connection={connection}
-          count={visible.length}
+          browse={tab.browse}
+          sql={table ? undefined : tab.ran}
+          loaded={visible.length}
+          truncated={grid.truncated}
           close={() => choose(false)}
-          page={() => {
+          part={() => {
             choose(false);
             exportFile();
           }}
-          all={() => {
+          all={(format) => {
             choose(false);
-            exportTable();
+            startExport({
+              db: tab.db,
+              name: table ?? tab.title,
+              format,
+              request: table
+                ? [
+                    "exporttable",
+                    { table, browse: tab.browse, target: grid.target },
+                  ]
+                : ["exportquery", { sql: tab.ran, source: tab.source }],
+            });
           }}
         />
-      )}
-      {tab.exportNotice && (
-        <div className="table-view" role="status">
-          {tab.exportNotice}
-          <Icon
-            label="Dismiss export message"
-            glyph={X}
-            onClick={dismissExport}
-          />
-        </div>
       )}
       {tab.browse && !schema && (
         <div className="table-view">

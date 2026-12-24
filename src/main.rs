@@ -4,6 +4,7 @@ mod release_feed;
 mod scripts;
 mod window_state;
 use querydeck::bridge::Bridge;
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::cell::RefCell;
 
@@ -191,6 +192,7 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
                     "openscript"
                         | "savescript"
                         | "exporttable"
+                        | "exportquery"
                         | "export"
                         | "pick"
                         | "checkupdate"
@@ -235,6 +237,7 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
                     });
                 }
                 querydeck::ssh::shutdown();
+                querydeck::export::shutdown();
                 #[cfg(target_os = "macos")]
                 desktop::install_on_quit();
             }
@@ -253,21 +256,16 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
                     Message::Quit(false) => return asking = false,
                     Message::Script(script) => return evaluate(&view, &script),
                     Message::Reply(v) => v,
-                    Message::Dialog(request) if request["op"] == "exporttable" => {
-                        match rfd::FileDialog::new()
-                            .add_filter("CSV", &["csv"])
-                            .set_file_name("table.csv")
-                            .save_file()
-                        {
-                            None => json!({"id":request["id"],"data":null}),
-                            Some(path)
-                                if !path
-                                    .extension()
-                                    .is_some_and(|s| s.eq_ignore_ascii_case("csv")) =>
-                            {
-                                json!({"id":request["id"],"error":"Use a .csv filename."})
-                            }
-                            Some(path) => {
+                    Message::Dialog(request)
+                        if matches!(
+                            request["op"].as_str(),
+                            Some("exporttable" | "exportquery")
+                        ) =>
+                    {
+                        match export_destination(&request) {
+                            Ok(None) => json!({"id":request["id"],"data":null}),
+                            Err(error) => json!({"id":request["id"],"error":error}),
+                            Ok(Some(path)) => {
                                 let proxy = responses.clone();
                                 host_bridge.borrow_mut().dispatch_with_destination(
                                     &request.to_string(),
@@ -306,6 +304,28 @@ enum Message {
     AskQuit,
     /// The page's answer: true quits, false keeps the app open.
     Quit(bool),
+}
+/// Asks where to save an export. The page chooses only the format.
+fn export_destination(request: &Value) -> Result<Option<std::path::PathBuf>, String> {
+    let format = querydeck::ExportFormat::deserialize(&request["format"])
+        .map_err(|_| "Choose an export format.")?;
+    let name = if request["op"] == "exportquery" {
+        "results"
+    } else {
+        "table"
+    };
+    let chosen = rfd::FileDialog::new()
+        .add_filter(format.label(), &[format.extension()])
+        .set_file_name(format!("{name}.{}", format.extension()))
+        .save_file();
+    match chosen {
+        // The dialog asked about replacing this exact name, so do not
+        // quietly write to another one.
+        Some(path) if !querydeck::export::has_extension(&path, format) => {
+            Err(format!("Use a .{} filename.", format.extension()))
+        }
+        chosen => Ok(chosen),
+    }
 }
 fn dialog(msg: &Value) -> Result<Value, String> {
     match msg["op"].as_str() {

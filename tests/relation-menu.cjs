@@ -95,6 +95,8 @@ module.exports.drafts = async ({ page, btn, snap, operations }) => {
   }
   await choose("Export as SQL…");
   await choose("Export data…");
+  await btn("Export table").click();
+  await btn("Export table").waitFor({ state: "detached" });
   assert.ok(operations.slice(start).some(([op]) => op === "exporttable"));
   assert.ok(operations.slice(start).some(([op]) => op === "savescript"));
   await choose("Edit table…");

@@ -70,7 +70,7 @@ pub(crate) struct Plan {
 }
 
 impl Dialect {
-    fn ident(self, name: &str) -> String {
+    pub(crate) fn ident(self, name: &str) -> String {
         quote(name, if self == Self::Mysql { '`' } else { '"' })
     }
 

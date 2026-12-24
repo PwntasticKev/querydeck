@@ -12,7 +12,10 @@ use std::{
     pin::{Pin, pin},
 };
 use tokio::runtime::{Builder, Runtime};
-use tokio_postgres::{Client, Config, Error, SimpleQueryMessage, types::ToSql};
+use tokio_postgres::{
+    Client, Config, Error, SimpleQueryMessage,
+    types::{ToSql, Type},
+};
 
 type Driver = Pin<Box<dyn Future<Output = Result<(), Error>> + Send>>;
 
@@ -83,6 +86,20 @@ impl PgSession {
                 visit(message);
             }
             Ok(())
+        })
+    }
+
+    /// The names and types of a statement's result columns. The server parses
+    /// the statement without running it, and refuses more than one.
+    pub fn describe(&mut self, sql: &str) -> Result<Vec<(String, Type)>, String> {
+        let client = self.client.as_ref().ok_or_else(closed)?;
+        run(&self.runtime, &mut self.driver, async {
+            let statement = client.prepare(sql).await?;
+            Ok(statement
+                .columns()
+                .iter()
+                .map(|c| (c.name().to_owned(), c.type_().clone()))
+                .collect())
         })
     }
 
