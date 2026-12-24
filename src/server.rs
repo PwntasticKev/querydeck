@@ -303,7 +303,7 @@ fn pg_query(session: &mut PgSession, sql: &str) -> Result<Grid, String> {
     Ok(grid)
 }
 
-fn mysql_error(error: mysql::Error) -> String {
+pub(crate) fn mysql_error(error: mysql::Error) -> String {
     match error {
         mysql::Error::MySqlError(e) if e.code == 1317 => INTERRUPTED.into(),
         e => e.to_string(),

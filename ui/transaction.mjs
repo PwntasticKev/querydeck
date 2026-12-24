@@ -26,7 +26,7 @@ export function disconnectNote(state) {
 
 // What quitting now would throw away, or null when nothing is at risk.
 // Drafts are restored at launch, so only live work counts.
-export function quitWarning(profiles, tabs) {
+export function quitWarning(profiles, tabs, exports = 0) {
   const open = profiles.filter((p) => visibleState(p.transaction));
   const running = tabs.filter((t) => t.busy).length;
   const parts = [];
@@ -43,6 +43,11 @@ export function quitWarning(profiles, tabs) {
     parts.push(
       (running === 1 ? "A query is" : running + " queries are") +
         " still running and will be stopped.",
+    );
+  if (exports)
+    parts.push(
+      (exports === 1 ? "An export is" : exports + " exports are") +
+        " still being written and will be discarded.",
     );
   return parts.length ? parts.join(" ") : null;
 }

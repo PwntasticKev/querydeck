@@ -3,7 +3,8 @@ pub mod bridge;
 mod browse;
 mod details;
 pub mod diagnose;
-mod export;
+pub mod export;
+mod export_format;
 mod mysql_reach;
 mod paging;
 mod pg_stream;
@@ -14,6 +15,7 @@ mod server;
 pub mod ssh;
 mod session;
 mod table_script;
+pub use export_format::Format as ExportFormat;
 pub use session::Transaction;
 #[derive(Serialize)]
 struct Page {

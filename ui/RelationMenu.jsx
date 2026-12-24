@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { ContextMenu } from "./ContextMenu";
 import { Modal } from "./shared";
+import { ExportTable } from "./ExportTable";
 import { call } from "./ipc";
 import { querySql, destructiveSql, javaClass } from "./relationSql.mjs";
 import { csvDraft, maxBytes } from "./importTable.mjs";
@@ -41,7 +42,16 @@ async function copyText(load) {
   }
 }
 
-export function RelationMenu({ target, close, open, engine, pinned, pin }) {
+export function RelationMenu({
+  target,
+  close,
+  open,
+  engine,
+  connection,
+  pinned,
+  pin,
+  startExport,
+}) {
   const { db, name, kind } = target;
   const table = kind === "table";
   const [busy, wait] = useState(false);
@@ -99,6 +109,23 @@ export function RelationMenu({ target, close, open, engine, pinned, pin }) {
   const dismiss = () => {
     if (!busy) close();
   };
+  if (preview?.export)
+    return (
+      <ExportTable
+        name={name}
+        connection={connection}
+        close={close}
+        all={(format) => {
+          close();
+          startExport({
+            db,
+            name,
+            format,
+            request: ["exporttable", { table: name, target: preview.export }],
+          });
+        }}
+      />
+    );
   if (preview)
     return (
       <Modal
@@ -211,14 +238,8 @@ export function RelationMenu({ target, close, open, engine, pinned, pin }) {
         item(
           Download,
           "Export data…",
-          async () => {
-            await call("exporttable", {
-              db,
-              table: name,
-              target: (await source()).target,
-            });
-          },
-          "Export all rows as CSV",
+          async () => ({ preview: { export: (await source()).target } }),
+          "Export all rows as CSV, JSON or SQL",
         )}
       {table && (
         <div className="table-danger">

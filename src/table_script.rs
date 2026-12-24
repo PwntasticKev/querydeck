@@ -1,10 +1,13 @@
 //! Single-queue table export. Read typed literals directly, never from the
 //! paginated display grid. Bound the script to the native SQL file limit.
+use crate::browse::Dialect;
+use crate::export::sqlite_cell;
+use crate::export_format::write_literal;
 use crate::{Database, Result, err, ident, quote, server::Server};
 use rusqlite::types::ValueRef;
 use tokio_postgres::SimpleQueryMessage;
 const MAX: usize = 4 * 1024 * 1024;
-const LARGE: &str = "SQL scripts are limited to 4 MiB. Use Export data for a full CSV.";
+const LARGE: &str = "SQL scripts are limited to 4 MiB. Use Export data for a full export.";
 
 fn append(out: &mut String, text: &str) -> Result<()> {
     if text.len() > MAX.saturating_sub(out.len()) {
@@ -15,35 +18,14 @@ fn append(out: &mut String, text: &str) -> Result<()> {
 }
 
 fn sqlite_literal(value: ValueRef<'_>) -> Result<String> {
-    use std::fmt::Write;
-    Ok(match value {
-        ValueRef::Null => "NULL".into(),
-        ValueRef::Integer(n) => n.to_string(),
-        ValueRef::Real(n) if n.is_finite() => format!("{n:?}"),
-        ValueRef::Real(_) => return Err("Cannot export infinite values as SQL.".into()),
-        ValueRef::Text(bytes)
-            if !bytes.contains(&0)
-                && !bytes.contains(&13)
-                && std::str::from_utf8(bytes).is_ok() =>
-        {
-            quote(std::str::from_utf8(bytes).map_err(err)?, '\'')
-        }
-        ValueRef::Text(bytes) | ValueRef::Blob(bytes) => {
-            if bytes.len() > MAX / 2 {
-                return Err(LARGE.into());
-            }
-            let mut hex = String::from("X'");
-            for b in bytes {
-                write!(hex, "{b:02x}").map_err(err)?;
-            }
-            hex.push('\'');
-            if matches!(value, ValueRef::Text(_)) {
-                format!("CAST({hex} AS TEXT)")
-            } else {
-                hex
-            }
-        }
-    })
+    if let ValueRef::Text(bytes) | ValueRef::Blob(bytes) = value
+        && bytes.len() > MAX / 2
+    {
+        return Err(LARGE.into());
+    }
+    let mut literal = Vec::new();
+    write_literal(&mut literal, Dialect::Sqlite, &sqlite_cell(value)).map_err(err)?;
+    String::from_utf8(literal).map_err(err)
 }
 
 fn sqlite_script(conn: &rusqlite::Connection, table: &str, target: &str) -> Result<String> {
@@ -60,14 +42,10 @@ fn sqlite_script(conn: &rusqlite::Connection, table: &str, target: &str) -> Resu
     let mut out = String::new();
     append(&mut out, &ddl)?;
     append(&mut out, ";\n")?;
-    let mut fields = conn
-        .prepare("SELECT name FROM pragma_table_xinfo(?1,'main') WHERE hidden=0 ORDER BY cid")
-        .map_err(err)?;
-    let names = fields
-        .query_map([table], |r| r.get::<_, String>(0).map(|name| ident(&name)))
-        .map_err(err)?
-        .collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(err)?;
+    let names = sqlite_writable(conn, table)?
+        .iter()
+        .map(|name| ident(name))
+        .collect::<Vec<_>>();
     let columns = names.join(", ");
     let prefix = format!("INSERT INTO {target} ({columns}) VALUES (");
     let mut stmt = conn
@@ -96,7 +74,63 @@ fn sqlite_script(conn: &rusqlite::Connection, table: &str, target: &str) -> Resu
     Ok(out)
 }
 
+/// The columns an INSERT may name, in table order.
+pub(crate) struct Writable {
+    pub(crate) names: Vec<String>,
+    /// PostgreSQL GENERATED ALWAYS AS IDENTITY refuses explicit values
+    /// without OVERRIDING SYSTEM VALUE.
+    pub(crate) identity: bool,
+}
+
+fn sqlite_writable(conn: &rusqlite::Connection, table: &str) -> Result<Vec<String>> {
+    conn.prepare("SELECT name FROM pragma_table_xinfo(?1,'main') WHERE hidden=0 ORDER BY cid")
+        .map_err(err)?
+        .query_map([table], |r| r.get(0))
+        .map_err(err)?
+        .collect::<rusqlite::Result<_>>()
+        .map_err(err)
+}
+
 impl Database {
+    pub(crate) fn writable_columns(&mut self, table: &str) -> Result<Writable> {
+        if let Self::Local(conn) = self {
+            return Ok(Writable {
+                names: sqlite_writable(conn, table)?,
+                identity: false,
+            });
+        }
+        let postgres = matches!(self, Self::Remote(_, false));
+        let fields = self.writable_fields(table)?;
+        Ok(Writable {
+            identity: postgres && fields.iter().any(|row| row[1].as_deref() == Some("a")),
+            names: fields
+                .into_iter()
+                .filter_map(|row| row.into_iter().next().flatten())
+                .collect(),
+        })
+    }
+
+    /// Server columns that are not generated, as `[name, data type]` on MySQL
+    /// and `[name, identity kind]` on PostgreSQL.
+    fn writable_fields(&mut self, table: &str) -> Result<Vec<Vec<Option<String>>>> {
+        let metadata = if matches!(self, Self::Remote(_, true)) {
+            format!(
+                "SELECT column_name,data_type FROM information_schema.columns WHERE BINARY table_schema=BINARY database() AND BINARY table_name=X'{}' AND extra NOT LIKE '%VIRTUAL GENERATED%' AND extra NOT LIKE '%STORED GENERATED%' ORDER BY ordinal_position",
+                crate::paging::hex(table)
+            )
+        } else {
+            format!(
+                "SELECT attname,attidentity::text FROM pg_attribute WHERE attrelid={} AND attnum>0 AND NOT attisdropped AND attgenerated='' ORDER BY attnum",
+                crate::details::pg_relation(table)
+            )
+        };
+        let fields = self.query(&metadata)?;
+        if fields.rows.is_empty() || fields.truncated {
+            return Err("Cannot determine all writable columns.".into());
+        }
+        Ok(fields.rows)
+    }
+
     pub(crate) fn table_script(&mut self, table: &str) -> Result<String> {
         let target = self.qualified_table(table)?;
         if let Self::Local(conn) = self {
@@ -113,24 +147,9 @@ impl Database {
         }
         append(&mut out, &self.ddl(table)?)?;
         append(&mut out, "\n")?;
-        let metadata = if mysql {
-            format!(
-                "SELECT column_name,data_type FROM information_schema.columns WHERE BINARY table_schema=BINARY database() AND BINARY table_name=X'{}' AND extra NOT LIKE '%VIRTUAL GENERATED%' AND extra NOT LIKE '%STORED GENERATED%' ORDER BY ordinal_position",
-                crate::paging::hex(table)
-            )
-        } else {
-            format!(
-                "SELECT attname,attidentity::text FROM pg_attribute WHERE attrelid={} AND attnum>0 AND NOT attisdropped AND attgenerated='' ORDER BY attnum",
-                crate::details::pg_relation(table)
-            )
-        };
-        let fields = self.query(&metadata)?;
-        if fields.rows.is_empty() || fields.truncated {
-            return Err("Cannot determine all writable columns.".into());
-        }
+        let fields = self.writable_fields(table)?;
         let delimiter = if mysql { '`' } else { '"' };
         let columns = fields
-            .rows
             .iter()
             .map(|row| {
                 row[0]
@@ -139,8 +158,7 @@ impl Database {
                     .ok_or("Missing column name.")
             })
             .collect::<std::result::Result<Vec<_>, _>>()?;
-        let override_id = if !mysql && fields.rows.iter().any(|row| row[1].as_deref() == Some("a"))
-        {
+        let override_id = if !mysql && fields.iter().any(|row| row[1].as_deref() == Some("a")) {
             " OVERRIDING SYSTEM VALUE"
         } else {
             ""
@@ -158,7 +176,7 @@ impl Database {
         );
         let expressions = columns
             .iter()
-            .zip(&fields.rows)
+            .zip(&fields)
             .map(|(column, row)| {
                 if !mysql {
                     return format!("pg_catalog.quote_nullable({column}::text)");

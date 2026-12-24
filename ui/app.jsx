@@ -35,6 +35,8 @@ import { Grid } from "./Grid";
 import { Icon, Modal, EmptyState } from "./shared";
 import Connect from "./Connect";
 import { call, save, saved, cancelRequest } from "./ipc";
+import { Exports } from "./Exports";
+import { useExports } from "./useExports";
 import { nextAnchor } from "./tableTools.mjs";
 import { candidate } from "./origin.mjs";
 import { duplicateProfile, editProfile } from "./profiles.mjs";
@@ -103,6 +105,7 @@ async function execute(db, sql, profile, onStart) {
     ms,
     fields: verified ? data.fields : [],
     source: verified ? source : null,
+    ran: sql,
     resultEdited: false,
   };
 }
@@ -168,6 +171,7 @@ const withSampleResult = (t, first) =>
         ms: first.ms,
         fields: first.fields,
         source: first.source,
+        ran: first.ran,
         resultEdited: false,
       }
     : t;
@@ -204,16 +208,20 @@ function App({ demo, first, session }) {
     "session",
     useMemo(() => snapshotSession(tabs, route.current), [tabs, route.current]),
   );
+  const exports = useExports((db, message) =>
+    retire(db, tabs.find((t) => !t.table)?.id, message),
+  );
   // The native window asks before quitting. Answer at once unless an open
   // transaction or a running query would be lost.
   const quitState = useRef();
-  quitState.current = { profiles, tabs };
+  quitState.current = { profiles, tabs, exports: exports.running.length };
   useEffect(() => {
     const answer = (op) => window.ipc.postMessage(JSON.stringify({ op }));
     window.requestQuit = () => {
       const warning = quitWarning(
         quitState.current.profiles,
         quitState.current.tabs,
+        quitState.current.exports,
       );
       if (!warning) return answer("quit");
       modal({
@@ -315,27 +323,6 @@ function App({ demo, first, session }) {
       finish({ error: e.message, grid: null });
     }
   }
-  async function exportTable() {
-    const { db, table, browse, grid, id } = tab;
-    if (tab.busy || !grid?.target) return;
-    change(id, { busy: true, exportNotice: "Exporting table…" });
-    try {
-      const { data } = await call("exporttable", {
-        db,
-        table,
-        browse,
-        target: grid.target,
-      });
-      change(id, {
-        busy: false,
-        exportNotice: data
-          ? "Exported " + data.rows.toLocaleString() + " rows to CSV"
-          : null,
-      });
-    } catch (e) {
-      change(id, { busy: false, exportNotice: e.message });
-    }
-  }
   function open(db, table, kind, sql = "", title, view) {
     const existing =
       table && tabs.find((t) => t.db === db && t.table === table);
@@ -369,6 +356,32 @@ function App({ demo, first, session }) {
       if (tab?.db === db && tab.table) select(id);
     },
   });
+  // Keep drafts, discard results that belong to the retired session.
+  function retire(db, id, message) {
+    recoverRoute(db, id);
+    setProfiles((list) =>
+      list.map((p) =>
+        p.id === db
+          ? { ...p, retired: true, tables: undefined, transaction: null }
+          : p,
+      ),
+    );
+    setTabs((list) =>
+      list
+        .filter((t) => t.db !== db || !t.table)
+        .map((t) =>
+          t.db === db
+            ? {
+                ...t,
+                grid: null,
+                source: null,
+                fields: [],
+                error: message,
+              }
+            : t,
+        ),
+    );
+  }
   async function run(sql, plan = false) {
     const { id, db } = tab;
     // The previous result stays on screen, inert, until the new one lands,
@@ -418,30 +431,7 @@ function App({ demo, first, session }) {
         change(id, { busy: false, error: e.message, requestId: null });
       else replace({ error: e.message, grid: null, source: null, fields: [] });
       if (e.retired) {
-        recoverRoute(db, id);
-        // Keep drafts, discard results that belong to the retired session.
-        setProfiles((list) =>
-          list.map((p) =>
-            p.id === db
-              ? { ...p, retired: true, tables: undefined, transaction: null }
-              : p,
-          ),
-        );
-        setTabs((list) =>
-          list
-            .filter((t) => t.db !== db || !t.table)
-            .map((t) =>
-              t.db === db
-                ? {
-                    ...t,
-                    grid: null,
-                    source: null,
-                    fields: [],
-                    error: e.message,
-                  }
-                : t,
-            ),
-        );
+        retire(db, id, e.message);
         return;
       }
       if (e.queued) return;
@@ -786,6 +776,7 @@ function App({ demo, first, session }) {
     updates: () => modal({ updates: true }),
     history: showHistory,
     open,
+    startExport: exports.start,
     refresh,
     disconnect,
     error,
@@ -869,6 +860,7 @@ function App({ demo, first, session }) {
           back={back && (() => travel(back))}
           forward={forward && (() => travel(forward))}
         />
+        <Exports exports={exports} />
         {tab ? (
           <React.Fragment key={tab.id}>
             {!tab.table && (
@@ -895,8 +887,7 @@ function App({ demo, first, session }) {
                   : (tab.resultVersion ?? 0))
               }
               tab={tab}
-              exportTable={exportTable}
-              dismissExport={() => change(tab.id, { exportNotice: null })}
+              startExport={exports.start}
               openDraft={(sql) => open(tab.db, null, null, sql)}
               patchResult={(row, column, value) => {
                 const index = tab.grid.columns.indexOf(column);

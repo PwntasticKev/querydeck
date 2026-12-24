@@ -1,12 +1,16 @@
 #[path = "cancel.rs"]
 mod cancel;
 
-use crate::Database;
+use crate::{
+    Database,
+    export::{Source, Watch},
+};
 use cancel::{CANCELLED, Canceller};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
+    path::PathBuf,
     sync::{
         Arc,
         mpsc::{Sender, channel},
@@ -77,12 +81,25 @@ enum Action {
         after: Option<Value>,
         browse: Option<crate::browse::Browse>,
     },
+    /// Streams a whole table into a file. Both exports send replies with only
+    /// `progress` while they run, and can be cancelled like a query.
     ExportTable {
         table: String,
         target: String,
         browse: Option<crate::browse::Browse>,
+        #[serde(default)]
+        format: crate::ExportFormat,
         #[serde(skip)]
-        destination: Option<std::path::PathBuf>,
+        destination: Option<PathBuf>,
+    },
+    /// Runs one SELECT again and streams every row into a file.
+    ExportQuery {
+        sql: String,
+        source: Option<String>,
+        #[serde(default)]
+        format: crate::ExportFormat,
+        #[serde(skip)]
+        destination: Option<PathBuf>,
     },
     PreviewRow {
         table: String,
@@ -138,7 +155,7 @@ mod tests {
             ssh: None,
         };
         let free = Canceller::default();
-        let handle = |slot: &mut Option<Database>, action| handle(slot, action, &free, 0);
+        let handle = |slot: &mut Option<Database>, action| handle(slot, action, &free, 0, &|_| {});
         let result = handle(&mut slot, test(":memory:".into())).unwrap();
         assert_eq!(result["version"], rusqlite::version());
         let missing = std::env::temp_dir().join(format!("strata-probe-{}.db", std::process::id()));
@@ -182,7 +199,28 @@ fn test_connection(url: &str, ca: Option<&str>, ssh: Option<crate::ssh::Request>
     probe.catalog()?;
     Ok(json!({"version":version}))
 }
-fn handle(slot: &mut Option<Database>, action: Action, cancel: &Canceller, id: u64) -> Reply {
+fn export(
+    db: &mut Database,
+    source: Source,
+    format: crate::ExportFormat,
+    destination: Option<PathBuf>,
+    cancel: &Canceller,
+    id: u64,
+    progress: &dyn Fn(u64),
+) -> Reply {
+    let path = destination.ok_or("Choose a destination first.")?;
+    let staged = cancel.export(id, db, |db, stopped| {
+        db.export(&source, format, &path, &Watch { progress, stopped })
+    })?;
+    Ok(json!({"rows": staged.commit()?}))
+}
+fn handle(
+    slot: &mut Option<Database>,
+    action: Action,
+    cancel: &Canceller,
+    id: u64,
+    progress: &dyn Fn(u64),
+) -> Reply {
     let db = match action {
         Action::Sample => {
             *slot = Some(sample()?);
@@ -239,10 +277,24 @@ fn handle(slot: &mut Option<Database>, action: Action, cancel: &Canceller, id: u
             table,
             target,
             browse,
+            format,
             destination,
         } => {
-            let path = destination.ok_or("Choose a CSV destination first.")?;
-            json!({"rows":db.export_csv(&table,&target,browse.as_ref(),&path)?})
+            let source = Source::Table {
+                table,
+                target,
+                browse,
+            };
+            export(db, source, format, destination, cancel, id, progress)?
+        }
+        Action::ExportQuery {
+            sql,
+            source,
+            format,
+            destination,
+        } => {
+            let source = Source::Query { sql, source };
+            export(db, source, format, destination, cancel, id, progress)?
         }
         Action::PreviewRow { table, change } => json!(db.preview_row(&table, &change)?),
         Action::ApplyRow {
@@ -332,7 +384,8 @@ fn serve(
         let start = Instant::now();
         let id = request.id;
         let reopens = matches!(request.action, Action::Open { .. } | Action::Sample);
-        let result = handle(&mut slot, request.action, cancel, id);
+        let progress = |rows: u64| reply(json!({"id":id,"progress":{"rows":rows}}));
+        let result = handle(&mut slot, request.action, cancel, id, &progress);
         let retired = cancel.retired();
         if retired {
             slot = None;
@@ -363,7 +416,7 @@ impl Bridge {
     pub fn dispatch_with_destination(
         &mut self,
         raw: &str,
-        path: Option<std::path::PathBuf>,
+        path: Option<PathBuf>,
         reply: impl Fn(Value) + Send + 'static,
     ) {
         let mut req: Request = match serde_json::from_str(raw) {
@@ -376,7 +429,9 @@ impl Bridge {
                 return;
             }
         };
-        if let Action::ExportTable { destination, .. } = &mut req.action {
+        if let Action::ExportTable { destination, .. } | Action::ExportQuery { destination, .. } =
+            &mut req.action
+        {
             *destination = path;
         }
         if let Action::Cancel { request_id } = req.action {
@@ -409,7 +464,10 @@ impl Bridge {
             return;
         }
         let id = req.id;
-        let manual = matches!(req.action, Action::Query { .. });
+        let manual = matches!(
+            req.action,
+            Action::Query { .. } | Action::ExportTable { .. } | Action::ExportQuery { .. }
+        );
         if let Some(worker) = self.workers.get(&req.db) {
             req.lease = Some(worker.lease.clone());
             if manual {

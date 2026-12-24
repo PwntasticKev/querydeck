@@ -1,7 +1,8 @@
 //! Out-of-band cancel for manual queries, one `Canceller` per connection.
 //!
 //! Safety rules:
-//! - Only a manual `query` can be cancelled, and only by its own IPC id.
+//! - Only a manual `query` or an export can be cancelled, and only by its own
+//!   IPC id.
 //! - A queued query is dropped before it starts. That is safe on every engine.
 //! - A running query is interrupted only on SQLite. The interrupt is issued
 //!   while holding the same lock the worker needs to mark the query finished,
@@ -27,6 +28,7 @@ use std::{
 };
 
 pub const CANCELLED: &str = "Query cancelled.";
+const EXPORT_UNCERTAIN: &str = "The export was cancelled and no file was changed, but the server did not confirm it. Reconnect before continuing.";
 enum Engine {
     Closed,
     Sqlite(InterruptHandle),
@@ -121,6 +123,17 @@ impl Canceller {
 
     /// Worker: run a manual query so it can be cancelled.
     pub fn guard<T>(&self, id: u64, work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+        self.guarded(id, false, work)
+    }
+
+    /// With `discard`, a cancel wins even over a result that is already
+    /// complete, for work that can be thrown away without consequences.
+    fn guarded<T>(
+        &self,
+        id: u64,
+        discard: bool,
+        work: impl FnOnce() -> Result<T, String>,
+    ) -> Result<T, String> {
         if !self.begin(id) {
             return Err(CANCELLED.into());
         }
@@ -143,32 +156,65 @@ impl Canceller {
                 }
             }
         }
+        if interrupted && discard {
+            return Err(CANCELLED.into());
+        }
         match result {
             Err(message) if interrupted && message == "interrupted" => Err(CANCELLED.into()),
             other => other,
         }
     }
 
-    // An interrupt sent before sqlite3_step or between statements can
-    // be lost. Keep a request-local flag for those gaps and long VM loops.
     pub fn query(&self, id: u64, db: &mut Database, sql: &str) -> crate::Result<Grid> {
         self.guard(id, || {
-            let Database::Local(conn) = db else {
-                return db.query(sql);
-            };
-            let flag = self
-                .state()
-                .interrupted
-                .clone()
-                .ok_or("Missing query state")?;
+            self.watch(db, |db, stopped| match db {
+                Database::Local(conn) => Database::sqlite_batch(conn, sql, stopped),
+                Database::Remote(..) => db.query(sql),
+            })
+        })
+    }
+
+    /// Runs an export, which is discarded if it was cancelled at any point.
+    /// Its staged file is dropped with the result.
+    pub fn export<T>(
+        &self,
+        id: u64,
+        db: &mut Database,
+        work: impl FnOnce(&mut Database, &dyn Fn() -> bool) -> crate::Result<T>,
+    ) -> crate::Result<T> {
+        self.guarded(id, true, || self.watch(db, work))
+            .map_err(|message| {
+                if message.starts_with(UNCERTAIN) {
+                    EXPORT_UNCERTAIN.into()
+                } else {
+                    message
+                }
+            })
+    }
+
+    // An interrupt sent before sqlite3_step or between statements can
+    // be lost. Keep a request-local flag for those gaps and long VM loops.
+    fn watch<T>(
+        &self,
+        db: &mut Database,
+        work: impl FnOnce(&mut Database, &dyn Fn() -> bool) -> crate::Result<T>,
+    ) -> crate::Result<T> {
+        let flag = self
+            .state()
+            .interrupted
+            .clone()
+            .ok_or("Missing query state")?;
+        if let Database::Local(conn) = db {
             let progress = Arc::clone(&flag);
             conn.progress_handler(1000, Some(move || progress.load(Ordering::Acquire)))
                 .map_err(crate::err)?;
-            let result = Database::sqlite_batch(conn, sql, || flag.load(Ordering::Acquire));
+        }
+        let result = work(db, &|| flag.load(Ordering::Acquire));
+        if let Database::Local(conn) = db {
             conn.progress_handler(0, None::<fn() -> bool>)
                 .map_err(crate::err)?;
-            result
-        })
+        }
+        result
     }
 
     fn begin(&self, id: u64) -> bool {
@@ -208,6 +254,11 @@ impl Canceller {
             return None;
         };
         let control = control.clone();
+        // An export checks this between rows, so it stops writing even when
+        // the server cannot be reached to interrupt it.
+        if let Some(flag) = &state.interrupted {
+            flag.store(true, Ordering::Release);
+        }
         let (tx, rx) = mpsc::channel();
         state.delivery = Some(rx);
         Some(move || {

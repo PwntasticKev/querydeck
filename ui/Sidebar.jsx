@@ -666,6 +666,8 @@ export const Sidebar = memo(function Sidebar({
             <RelationMenu
               target={menu}
               engine={profile.engine}
+              connection={profile.name}
+              startExport={rest.startExport}
               pinned={pins.has(menu.name)}
               pin={togglePin}
               close={() => context(null)}

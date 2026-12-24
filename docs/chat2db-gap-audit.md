@@ -40,7 +40,7 @@ Status key: Yes = QueryDeck has it, Partial = some of it, No = missing.
 | Create or alter tables visually | Full table designer | Add column and rename column only | Partial |
 | ER diagram | Yes | No | No |
 | Schema compare and sync | Yes (paid per the pricing page, but in the Community source) | No | No |
-| Export | CSV, XLS, XLSX, SQL. Whole database or table, structure only or with data | CSV only: page, loaded rows or full table streamed | Partial |
+| Export | CSV, XLS, XLSX, SQL. Whole database or table, structure only or with data | CSV, JSON, NDJSON and SQL INSERT: full table or full query result streamed. CSV for the page or loaded rows | Partial |
 | Import | CSV, XLSX, JSON, SQL with mapping and resume | No | No |
 | Dump, backup, migration | DBMotion plugin (MySQL to MySQL), structure export | No | No |
 | AI: text to SQL, explain, optimise, fix errors | Bring your own model (OpenAI, Claude, Gemini) or hosted | None. Draft-only Claude handoff is design only | No, see clarification 2 |
@@ -69,7 +69,7 @@ Effort: S is a day or less, M is 2 to 4 days, L is a week or more.
 ### P1: workflow breadth
 
 6. Multiple result sets (M). Return every result from a batch as a separate result tab, keeping the per-result 1,000-row cap. This needs grid lists in `Grid` / `pg_stream.rs` / `mysql_query`. Today a script shows only its last result.
-7. Export formats (M). Add JSON (array or NDJSON) and SQL INSERT to the existing streaming exporter in `src/export.rs`, which already does atomic temp-file writes. Also add "export full query result" that streams past the 1,000-row grid cap. XLSX would need a new crate, so leave it until someone asks for it.
+7. Export formats (M). Done: JSON, NDJSON and SQL INSERT, full query results past the grid cap, progress and cancel. XLSX would need a new crate, so leave it until someone asks for it.
 8. CSV import into an existing table (L). Steps: pick a file, preview, map columns, choose a mode (insert only), then confirm. Run it in one transaction with a row-count summary. Bind parameters, never build SQL from strings. Cap the preview size. Leave creating a table from a CSV for later.
 9. Connection environment tag, colour and optional read-only guard (M). A "production" tag tints the tab bar and connection, and makes the write review prompt stricter. An opt-in read-only profile refuses non-SELECT statements on the client and, where the engine supports it, opens with `SET SESSION TRANSACTION READ ONLY` or `default_transaction_read_only`. This changes `Connect.jsx` and the profile shape, so start it after the SSH branch merges. See clarification 4.
 10. Connection groups or folders (S). This also touches the profile shape and `Sidebar.jsx`, so it goes after SSH, the same as item 9.

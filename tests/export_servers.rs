@@ -1,0 +1,454 @@
+//! Export formats, read-only query exports and cancellation on real servers.
+//! Everything runs in the disposable databases tests/servers.sh provisions.
+use querydeck::bridge::Bridge;
+use serde_json::{Value, json};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    sync::mpsc::{Receiver, Sender, channel},
+    time::Duration,
+};
+
+const WAIT: Duration = Duration::from_secs(20);
+/// Quotes, backslashes, a line break, a carriage return and Unicode.
+const TRICKY: &str = "o'k \\' \\ \"q\" 東京\n\r;";
+
+struct Session {
+    bridge: Bridge,
+    replies: Replies,
+    engine: &'static str,
+    id: u64,
+    folder: PathBuf,
+}
+
+impl Session {
+    fn open(engine: &'static str) -> Self {
+        let read = |name: &str| env::var(name).unwrap();
+        let user = if engine == "mysql" {
+            "root"
+        } else {
+            "postgres"
+        };
+        let url = format!(
+            "{engine}://{user}:{}@127.0.0.1:{}/strata_test?sslmode=disable",
+            read("STRATA_TEST_PASSWORD"),
+            read(&format!("STRATA_{engine}_PORT"))
+        );
+        let folder =
+            env::temp_dir().join(format!("querydeck-export-{engine}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        let mut session = Self {
+            bridge: Bridge::default(),
+            replies: Replies::new(),
+            engine,
+            id: 0,
+            folder,
+        };
+        session.ok(json!({"op":"open","url":url}), None);
+        session
+    }
+
+    fn send(&mut self, mut message: Value, path: Option<&Path>) -> u64 {
+        self.id += 1;
+        message["id"] = self.id.into();
+        message["db"] = self.engine.into();
+        let tx = self.replies.tx.clone();
+        self.bridge.dispatch_with_destination(
+            &message.to_string(),
+            path.map(Path::to_path_buf),
+            move |v| {
+                let _ = tx.send(v);
+            },
+        );
+        self.id
+    }
+
+    #[track_caller]
+    fn call(&mut self, message: Value, path: Option<&Path>) -> Value {
+        let id = self.send(message, path);
+        self.replies.settle(id)
+    }
+
+    #[track_caller]
+    fn ok(&mut self, message: Value, path: Option<&Path>) -> Value {
+        let reply = self.call(message, path);
+        assert!(reply["error"].is_null(), "{} {reply}", self.engine);
+        reply["data"].clone()
+    }
+
+    #[track_caller]
+    fn sql(&mut self, sql: &str) -> Value {
+        self.ok(json!({"op":"query","sql":sql}), None)["rows"].clone()
+    }
+
+    fn state(&mut self) -> Value {
+        self.ok(json!({"op":"transaction"}), None)["state"].clone()
+    }
+
+    fn target(&self, table: &str) -> String {
+        match self.engine {
+            "mysql" => format!("`strata_test`.`{table}`"),
+            _ => format!("\"public\".\"{table}\""),
+        }
+    }
+
+    fn table(&self, table: &str, format: &str) -> Value {
+        json!({"op":"exporttable","table":table,"target":self.target(table),"format":format})
+    }
+
+    /// Cancels exports that would run for hours: one that is writing rows, and
+    /// one whose server has not sent any yet.
+    fn cancel_mid_way(&mut self) {
+        // MySQL would otherwise build huge hash tables before its first row.
+        self.cancel_one(
+            "select /*+ NO_BNL() */ a.id from many a, many b, many c, many d",
+            true,
+        );
+        self.cancel_one(
+            "select sum(a.id + b.id + c.id + d.id) from many a, many b, many c, many d",
+            false,
+        );
+    }
+
+    fn cancel_one(&mut self, sql: &str, streams: bool) {
+        let path = self.folder.join("cancel.json");
+        fs::write(&path, "previous").unwrap();
+        let id = self.send(
+            json!({"op":"exportquery","sql":sql,"format":"json"}),
+            Some(&path),
+        );
+        if streams {
+            let first = self.replies.next(id);
+            assert!(first["progress"]["rows"].as_u64().is_some(), "{first}");
+        } else {
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        let cancel = self.ok(json!({"op":"cancel","requestId":id}), None);
+        if cancel["state"] != "running" {
+            panic!(
+                "{} finished early: {}",
+                self.engine,
+                self.replies.settle(id)
+            );
+        }
+        let reply = self.replies.settle(id);
+        assert_eq!(reply["cancelled"], true, "{} {reply}", self.engine);
+        assert!(reply["retired"].is_null(), "{reply}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "previous");
+        fs::remove_file(path).unwrap();
+        assert_eq!(fs::read_dir(&self.folder).unwrap().count(), 0);
+        assert_eq!(self.sql("select 7"), json!([["7"]]));
+    }
+
+    #[track_caller]
+    fn read(&mut self, message: Value) -> String {
+        let path = self.folder.join("out.txt");
+        let format = message["format"].as_str().unwrap().replace("insert", "sql");
+        self.ok(message, Some(&path));
+        let path = path.with_extension(format!("txt.{format}"));
+        let text = fs::read_to_string(&path).unwrap();
+        fs::remove_file(path).unwrap();
+        text
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.folder);
+    }
+}
+
+/// A connection worker answers every request through the first one's reply
+/// function, so replies are sorted by id here.
+struct Replies {
+    tx: Sender<Value>,
+    rx: Receiver<Value>,
+    early: Vec<Value>,
+}
+
+impl Replies {
+    fn new() -> Self {
+        let (tx, rx) = channel();
+        Self {
+            tx,
+            rx,
+            early: Vec::new(),
+        }
+    }
+
+    #[track_caller]
+    fn next(&mut self, id: u64) -> Value {
+        if let Some(i) = self.early.iter().position(|v| v["id"] == id) {
+            return self.early.remove(i);
+        }
+        loop {
+            let reply = self.rx.recv_timeout(WAIT).expect("no reply");
+            if reply["id"] == id {
+                return reply;
+            }
+            self.early.push(reply);
+        }
+    }
+
+    /// The final reply, after any progress.
+    #[track_caller]
+    fn settle(&mut self, id: u64) -> Value {
+        loop {
+            let reply = self.next(id);
+            if reply["progress"].is_null() {
+                return reply;
+            }
+        }
+    }
+}
+
+fn fill_many(session: &mut Session) {
+    session.sql("CREATE TABLE many (id INTEGER PRIMARY KEY)");
+    let numbers = (0..1000).map(|n| format!("({n})")).collect::<Vec<_>>();
+    session.sql(&format!("INSERT INTO many VALUES {}", numbers.join(",")));
+}
+
+#[test]
+#[ignore = "run tests/servers.sh to provision disposable local servers"]
+fn postgres_exports_are_exact_read_only_and_cancellable() {
+    let mut pg = Session::open("postgres");
+    fill_many(&mut pg);
+    pg.sql(
+        "CREATE TABLE kinds (id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, big BIGINT, exact NUMERIC(30,10),
+           ratio DOUBLE PRECISION, single REAL, ok BOOLEAN, body TEXT, raw BYTEA, doc JSONB, at TIMESTAMPTZ, uid UUID,
+           tags TEXT[], twice BIGINT GENERATED ALWAYS AS (length(body) * 2) STORED)",
+    );
+    let body = TRICKY.replace('\\', "\\\\").replace('\'', "''");
+    pg.sql(&format!(
+        "SET timezone='UTC';
+         INSERT INTO kinds(big, exact, ratio, single, ok, body, raw, doc, at, uid, tags) VALUES
+         (9223372036854775807, 12345678901234567890.0123456789, 0.1, 0.1, true, E'{body}', '\\x005c27ff',
+          '{{\"n\": 12345678901234567890}}', '2026-01-02 03:04:05.678Z', '00000000-0000-0000-0000-00000000000a', ARRAY['a b','c']),
+         (-9007199254740991, 'NaN', 'Infinity', 1e20, false, '', '', NULL, NULL, NULL, '{{}}'),
+         (NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)"
+    ));
+    let expected = json!([
+        {"id":1,"big":"9223372036854775807","exact":"12345678901234567890.0123456789","ratio":0.1,"single":0.1,
+         "ok":true,"body":TRICKY,"raw":"\\x005c27ff","doc":"{\"n\": 12345678901234567890}",
+         "at":"2026-01-02 03:04:05.678+00","uid":"00000000-0000-0000-0000-00000000000a","tags":"{\"a b\",c}",
+         "twice": TRICKY.chars().count() * 2},
+        {"id":2,"big":-9007199254740991i64,"exact":"NaN","ratio":"Infinity","single":1e20,"ok":false,"body":"",
+         "raw":"\\x","doc":null,"at":null,"uid":null,"tags":"{}","twice":0},
+        {"id":3,"big":null,"exact":null,"ratio":null,"single":null,"ok":null,"body":null,"raw":null,"doc":null,
+         "at":null,"uid":null,"tags":null,"twice":null}
+    ]);
+    let request =
+        json!({"op":"exportquery","sql":"select * from kinds order by id;","source":"kinds"});
+    let query = |format: &str| {
+        let mut message = request.clone();
+        message["format"] = format.into();
+        message
+    };
+    for output in ["hex", "escape"] {
+        pg.sql(&format!("SET bytea_output = '{output}'"));
+        for message in [pg.table("kinds", "json"), query("json")] {
+            let text = pg.read(message);
+            assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), expected);
+        }
+    }
+    let lines = pg.read(pg.table("kinds", "ndjson"));
+    assert_eq!(lines.lines().count(), 3);
+    let csv = pg.read(query("csv"));
+    assert!(csv.contains("\"12345678901234567890.0123456789\""), "{csv}");
+    assert!(csv.ends_with("\"3\",,,,,,,,,,,,\r\n"), "{csv}");
+
+    let snapshot = "SELECT k::text FROM kinds k ORDER BY id";
+    let before = pg.sql(snapshot);
+    for message in [pg.table("kinds", "insert"), query("insert")] {
+        let script = pg.read(message);
+        assert!(script.contains("OVERRIDING SYSTEM VALUE"), "{script}");
+        assert!(!script.contains("twice"), "{script}");
+        for strings in ["on", "off"] {
+            pg.sql(&format!("SET standard_conforming_strings = {strings}"));
+            pg.sql("TRUNCATE kinds");
+            pg.sql(&script);
+            assert_eq!(pg.sql(snapshot), before, "{script}");
+        }
+        pg.sql("SET standard_conforming_strings = on");
+    }
+
+    // The server refuses a write hidden in a function, and nothing changes.
+    pg.sql("CREATE FUNCTION bump() RETURNS int LANGUAGE sql AS 'INSERT INTO many VALUES (-1) RETURNING 1'");
+    let path = pg.folder.join("no.csv");
+    for sql in [
+        "select bump()",
+        "select 1; delete from many",
+        "select * into copied from many",
+        "delete from many returning id",
+        "with gone as (delete from many returning id) select * from gone",
+        "select * from many for update",
+    ] {
+        let refused = pg.call(
+            json!({"op":"exportquery","sql":sql,"format":"csv"}),
+            Some(&path),
+        );
+        assert!(refused["error"].is_string(), "{sql} {refused}");
+        assert_eq!(pg.state(), "none", "{sql}");
+    }
+    assert_eq!(pg.sql("SELECT count(*) FROM many"), json!([["1000"]]));
+    pg.cancel_mid_way();
+    assert_eq!(pg.state(), "none");
+
+    // Inside a transaction the pending work survives exports, refusals and
+    // cancels, and the transaction can still write afterwards.
+    pg.sql("BEGIN");
+    pg.sql("INSERT INTO many VALUES (5000)");
+    assert!(pg.read(query("csv")).contains("9223372036854775807"));
+    let pending =
+        json!({"op":"exportquery","sql":"select id from many where id = 5000","format":"ndjson"});
+    assert_eq!(pg.read(pending), "{\"id\":5000}\n");
+    let refused = pg.call(
+        json!({"op":"exportquery","sql":"select bump()","format":"csv"}),
+        Some(&path),
+    );
+    assert!(
+        refused["error"].as_str().unwrap().contains("read-only"),
+        "{refused}"
+    );
+    pg.cancel_mid_way();
+    assert_eq!(pg.state(), "open");
+    pg.sql("INSERT INTO many VALUES (5001)");
+    pg.sql("COMMIT");
+    assert_eq!(
+        pg.sql("SELECT count(*) FROM many WHERE id >= 5000"),
+        json!([["2"]])
+    );
+    pg.sql("BEGIN");
+    assert!(pg.call(json!({"op":"query","sql":"SELECT 1/0"}), None)["error"].is_string());
+    let failed = pg.call(query("csv"), Some(&path));
+    assert!(
+        failed["error"].as_str().unwrap().contains("Roll back"),
+        "{failed}"
+    );
+    pg.sql("ROLLBACK");
+    pg.sql("DROP FUNCTION bump(); DROP TABLE kinds; DROP TABLE many");
+}
+
+#[test]
+#[ignore = "run tests/servers.sh to provision disposable local servers"]
+fn mysql_exports_are_exact_read_only_and_cancellable() {
+    let mut my = Session::open("mysql");
+    fill_many(&mut my);
+    my.sql(
+        "CREATE TABLE kinds (id BIGINT UNSIGNED PRIMARY KEY, exact DECIMAL(30,10), ratio DOUBLE, padded INT(6) ZEROFILL,
+           flag TINYINT(1), body TEXT CHARACTER SET utf8mb4, latin VARCHAR(20) CHARACTER SET latin1, raw VARBINARY(20),
+           bits BIT(9), doc JSON, at DATETIME(3), y YEAR, pick ENUM('a','é'), spot POINT,
+           twice INT GENERATED ALWAYS AS (CHAR_LENGTH(body) * 2) STORED, thrice INT GENERATED ALWAYS AS (flag * 3) VIRTUAL)",
+    );
+    let body = TRICKY
+        .bytes()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>();
+    my.sql(&format!(
+        "INSERT INTO kinds(id, exact, ratio, padded, flag, body, latin, raw, bits, doc, at, y, pick, spot) VALUES
+         (18446744073709551615, 12345678901234567890.0123456789, 0.1, 42, 1, CONVERT(X'{body}' USING utf8mb4), 'café', X'005c27ff',
+          b'100000001', '{{\"n\": 1.5}}', '2026-01-02 03:04:05.678', 2026, 'é', POINT(1, 2)),
+         (1, -0.5, 1e20, 0, 0, '', '', '', b'0', NULL, NULL, NULL, 'a', NULL),
+         (2, NULL, NULL, NULL, NULL, NULL, NULL, 'abc', NULL, NULL, NULL, NULL, NULL, NULL)"
+    ));
+    let spot = "\\x000000000101000000000000000000f03f0000000000000040";
+    let expected = json!([
+        {"id":1,"exact":"-0.5000000000","ratio":1e20,"padded":"000000","flag":0,"body":"","latin":"","raw":"\\x",
+         "bits":"\\x0000","doc":null,"at":null,"y":null,"pick":"a","spot":null,"twice":0,"thrice":0},
+        {"id":2,"exact":null,"ratio":null,"padded":null,"flag":null,"body":null,"latin":null,"raw":"\\x616263",
+         "bits":null,"doc":null,"at":null,"y":null,"pick":null,"spot":null,"twice":null,"thrice":null},
+        {"id":"18446744073709551615","exact":"12345678901234567890.0123456789","ratio":0.1,"padded":"000042","flag":1,
+         "body":TRICKY,"latin":"café","raw":"\\x005c27ff","bits":"\\x0101","doc":"{\"n\": 1.5}",
+         "at":"2026-01-02 03:04:05.678","y":2026,"pick":"é","spot":spot,
+         "twice": TRICKY.chars().count() * 2,"thrice":3}
+    ]);
+    let request =
+        json!({"op":"exportquery","sql":"select * from kinds order by id;","source":"kinds"});
+    let query = |format: &str| {
+        let mut message = request.clone();
+        message["format"] = format.into();
+        message
+    };
+    for message in [my.table("kinds", "json"), query("json")] {
+        let text = my.read(message);
+        assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), expected);
+    }
+    let lines = my.read(my.table("kinds", "ndjson"));
+    assert_eq!(lines.lines().count(), 3);
+    let csv = my.read(query("csv"));
+    assert!(csv.contains("\"12345678901234567890.0123456789\""), "{csv}");
+    assert!(csv.contains("\"<4 binary bytes>\""), "{csv}");
+
+    let snapshot = "SELECT id, exact, ratio, padded, flag, HEX(body), HEX(latin), HEX(raw), HEX(bits), CAST(doc AS CHAR), at, y, HEX(pick), HEX(ST_AsBinary(spot)), twice, thrice FROM kinds ORDER BY id";
+    let before = my.sql(snapshot);
+    for message in [my.table("kinds", "insert"), query("insert")] {
+        let script = my.read(message);
+        assert!(script.starts_with("INSERT INTO `kinds` (`id`"), "{script}");
+        assert!(
+            !script.contains("twice") && !script.contains("thrice"),
+            "{script}"
+        );
+        for mode in [
+            "STRICT_TRANS_TABLES",
+            "STRICT_TRANS_TABLES,NO_BACKSLASH_ESCAPES,ANSI_QUOTES",
+        ] {
+            my.sql(&format!("SET SESSION sql_mode = '{mode}'"));
+            my.sql("DELETE FROM kinds");
+            my.sql(&script);
+            assert_eq!(my.sql(snapshot), before, "{mode} {script}");
+            // Exporting under this mode gives the same file.
+            assert_eq!(my.read(query("insert")), script, "{mode}");
+        }
+        my.sql("SET SESSION sql_mode = DEFAULT");
+    }
+
+    my.sql("CREATE FUNCTION bump() RETURNS INT DETERMINISTIC MODIFIES SQL DATA BEGIN INSERT INTO many VALUES (-1); RETURN 1; END");
+    let path = my.folder.join("no.csv");
+    let outfile = json!(my.folder.join("stolen.txt"))
+        .to_string()
+        .replace('"', "'");
+    for sql in [
+        "select bump()".to_owned(),
+        "select 1; delete from many".into(),
+        "select 1 into @leak".into(),
+        format!("select 1 into outfile {outfile}"),
+        "delete from many".into(),
+        "with gone as (select 1) delete from many".into(),
+    ] {
+        let refused = my.call(
+            json!({"op":"exportquery","sql":sql,"format":"csv"}),
+            Some(&path),
+        );
+        assert!(refused["error"].is_string(), "{sql} {refused}");
+    }
+    assert_eq!(fs::read_dir(&my.folder).unwrap().count(), 0);
+    my.cancel_mid_way();
+    // The read-only limit is gone again.
+    my.sql("INSERT INTO many VALUES (4999)");
+    assert_eq!(my.sql("SELECT count(*) FROM many"), json!([["1001"]]));
+    assert_eq!(
+        my.sql("SELECT @@session.transaction_read_only"),
+        json!([["0"]])
+    );
+
+    // MySQL cannot limit a repeated query inside a transaction, so it is
+    // refused there without ending the transaction. Tables still export.
+    my.sql("BEGIN");
+    my.sql("INSERT INTO many VALUES (5000)");
+    let refused = my.call(query("csv"), Some(&path));
+    assert!(
+        refused["error"]
+            .as_str()
+            .unwrap()
+            .contains("open transaction"),
+        "{refused}"
+    );
+    assert_eq!(my.read(my.table("many", "ndjson")).lines().count(), 1002);
+    assert_eq!(my.state(), "open");
+    my.sql("ROLLBACK");
+    assert_eq!(my.sql("SELECT count(*) FROM many"), json!([["1001"]]));
+    my.sql("DROP FUNCTION bump");
+    my.sql("DROP TABLE kinds");
+    my.sql("DROP TABLE many");
+}
