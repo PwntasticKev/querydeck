@@ -1,0 +1,105 @@
+/* Read only and production labels, the production write review and the
+   lost connection banner. Semantic tokens only. */
+.env-tag {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+  padding: 2px 7px;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--sub);
+}
+.env-tag.env-staging {
+  color: var(--gold);
+}
+.env-tag.env-production {
+  color: var(--bad);
+}
+.source small .read-only {
+  color: var(--text);
+}
+.source small .read-only svg {
+  margin-right: 3px;
+  vertical-align: -1px;
+}
+.connect .read-only-field {
+  display: grid;
+  gap: 5px;
+}
+.review .destination .env-tag {
+  margin-left: 8px;
+}
+.production-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--bad);
+  border-radius: 5px;
+  color: var(--bad);
+  overflow-wrap: anywhere;
+}
+.review .confirm-name {
+  display: grid;
+  gap: 7px;
+  margin-top: 14px;
+  overflow-wrap: anywhere;
+}
+.app .on-production,
+.app .on-production:hover:not(:disabled) {
+  background: var(--bad);
+}
+.dark .on-production {
+  color: var(--base);
+}
+.lost {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  flex: none;
+  gap: 10px;
+  max-height: 40vh;
+  overflow: auto;
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bar);
+  line-height: 1.5;
+}
+.lost > svg {
+  margin-top: 2px;
+  color: var(--bad);
+}
+.lost > div {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.lost strong {
+  font-weight: 600;
+}
+.lost p {
+  padding: 2px 0 0;
+  margin: 0;
+  color: var(--sub);
+  overflow-wrap: anywhere;
+}
+.lost .failure {
+  color: var(--bad);
+}
+.lost summary {
+  width: max-content;
+  margin-top: 4px;
+  color: var(--sub);
+  font-size: 12px;
+  cursor: pointer;
+}
+.lost pre {
+  margin: 4px 0 0;
+  font: 12px/1.5 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

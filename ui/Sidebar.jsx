@@ -35,6 +35,7 @@ import {
   Copy,
   ChevronsUpDown,
   FolderInput,
+  LockKeyhole,
 } from "lucide-react";
 import { Icon, titleBarPress } from "./shared";
 import { Mark, EngineLogo } from "./Brand";
@@ -48,6 +49,7 @@ import { sqlName } from "./copyFormats.mjs";
 import { SQL_NAME } from "./EditorMenu";
 import { canSwitch, schemaWord } from "./schemaSwitch.mjs";
 import { environmentLabel, inProject } from "./projects.mjs";
+import { writeLock } from "./safety.mjs";
 import { ProjectRail } from "./ProjectRail";
 import { ConnectionGroups } from "./ConnectionList";
 import { useConnectionDrag } from "./connectionDrag";
@@ -239,7 +241,14 @@ function Source({
         aria-haspopup="dialog"
         aria-current={current ? "true" : undefined}
         aria-label={p.name}
-        title={[p.name, env, p.project, address(p), p.scope]
+        title={[
+          p.name,
+          p.readOnly && "Read only",
+          env,
+          p.project,
+          address(p),
+          p.scope,
+        ]
           .filter(Boolean)
           .join(" · ")}
         aria-description={found ? "Resume workspace" : "Connect"}
@@ -250,9 +259,22 @@ function Source({
         <span className={current ? "connection-text" : "profile-name"}>
           <span>{p.name}</span>
           <small>
+            {p.readOnly && (
+              <em className="env read-only">
+                <LockKeyhole size={11} aria-hidden="true" />
+                Read only
+              </em>
+            )}
+            {p.readOnly && " · "}
             {env && <em className={"env env-" + p.environment}>{env}</em>}
             {env && " · "}
-            {found ? locationFor(p) : pending ? "Connecting…" : "Disconnected"}
+            {found
+              ? locationFor(p)
+              : pending
+                ? "Connecting…"
+                : p.lost
+                  ? "Connection lost"
+                  : "Disconnected"}
           </small>
         </span>
         <i className={found ? "dot" : "dot off"} />
@@ -666,6 +688,7 @@ export const Sidebar = memo(function Sidebar({
             <RelationMenu
               target={menu}
               engine={profile.engine}
+              lock={writeLock(profile)}
               pinned={pins.has(menu.name)}
               pin={togglePin}
               close={() => context(null)}

@@ -41,7 +41,15 @@ async function copyText(load) {
   }
 }
 
-export function RelationMenu({ target, close, open, engine, pinned, pin }) {
+export function RelationMenu({
+  target,
+  close,
+  open,
+  engine,
+  lock,
+  pinned,
+  pin,
+}) {
   const { db, name, kind } = target;
   const table = kind === "table";
   const [busy, wait] = useState(false);
@@ -163,6 +171,17 @@ export function RelationMenu({ target, close, open, engine, pinned, pin }) {
       {label}
     </button>
   );
+  // Changes stay in the menu, turned off, with the reason in their tooltip.
+  const change = (Glyph, label, action, title) => (
+    <button
+      disabled={busy || !!lock}
+      title={lock || title}
+      onClick={() => perform(action)}
+    >
+      <Glyph />
+      {label}
+    </button>
+  );
   return (
     <ContextMenu
       name={name}
@@ -178,7 +197,7 @@ export function RelationMenu({ target, close, open, engine, pinned, pin }) {
         () => go("structure"),
         "View and edit columns",
       )}
-      {table && item(TableProperties, "Edit table…", () => go("edit"))}
+      {table && change(TableProperties, "Edit table…", () => go("edit"))}
       {item(
         PencilLine,
         "Edit query",
@@ -201,7 +220,9 @@ export function RelationMenu({ target, close, open, engine, pinned, pin }) {
       }))}
       <hr />
       {table &&
-        item(FileInput, "Import data…", () => ({ preview: { import: true } }))}
+        change(FileInput, "Import data…", () => ({
+          preview: { import: true },
+        }))}
       {item(FileOutput, "Export as SQL…", async () => {
         await call("savescript", {
           sql: await (table ? script() : structure()),
@@ -223,13 +244,13 @@ export function RelationMenu({ target, close, open, engine, pinned, pin }) {
       {table && (
         <div className="table-danger">
           <hr />
-          {item(
+          {change(
             Eraser,
             "Truncate table…",
             () => prepare("truncate"),
             "Review SQL to remove all rows",
           )}
-          {item(
+          {change(
             Trash2,
             "Delete table…",
             () => prepare("drop"),

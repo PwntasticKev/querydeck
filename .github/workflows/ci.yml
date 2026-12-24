@@ -48,6 +48,7 @@ jobs:
           node tests/tier1-ui.cjs
           node tests/projects-ui.cjs
           node tests/session-ui.cjs
+          node tests/safety-ui.cjs
       - name: Update helper policy tests
         run: bash macos/test-update.sh
       - if: failure()

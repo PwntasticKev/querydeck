@@ -60,6 +60,22 @@ function EngineSelector({ provider, select, disabled }) {
   );
 }
 
+function ReadOnlyField({ initial, note }) {
+  return (
+    <div className="read-only-field">
+      <label className="tls">
+        <input
+          type="checkbox"
+          name="readOnly"
+          defaultChecked={initial?.readOnly === true}
+        />
+        Read only
+      </label>
+      <small>{note}</small>
+    </div>
+  );
+}
+
 function SQLiteFields({ initial, ...picker }) {
   const [memory, setMemory] = useState(initial?.path === ":memory:");
   return (
@@ -110,6 +126,10 @@ function SQLiteFields({ initial, ...picker }) {
               ? "Choose an existing database. Missing files won’t be recreated."
               : "Choose a database or enter a new path. Only Connect creates a file."}
           </small>
+          <ReadOnlyField
+            initial={initial}
+            note="Opens the file without write access. The file must exist."
+          />
         </>
       )}
     </>
@@ -211,6 +231,10 @@ function ServerFields({ provider, initial, rds, tunnel, ...picker }) {
         {...tunnel}
         mysqlTls={provider.engine === "MySQL" && (required || tls)}
         picker={picker}
+      />
+      <ReadOnlyField
+        initial={initial}
+        note="Refuses changes and asks the server for read only transactions. Guards against mistakes. For protection, use a database role that cannot write."
       />
     </>
   );

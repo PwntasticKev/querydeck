@@ -28,6 +28,7 @@ pub enum Delivery {
 pub struct MysqlSession {
     pub conn: Conn,
     pub control: Control,
+    pub(crate) read_only: bool,
     // Declared last so it outlives the connection's quit message on drop.
     _tunnel: Option<crate::ssh::Tunnel>,
 }
@@ -51,6 +52,7 @@ impl MysqlSession {
         Ok(Self {
             conn,
             control,
+            read_only: false,
             _tunnel: None,
         })
     }

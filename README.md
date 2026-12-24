@@ -26,7 +26,7 @@ SQLite, PostgreSQL and MySQL in one native window. No account, no cloud, no tele
 
 - **Truly local.** SQLite, sample data, the UI and its assets all ship inside one executable. There is no HTTP server, hosted backend, telemetry or cloud sync. Open it on a plane.
 - **Fast by design.** A Rust core talks to a React and CodeMirror UI through in-process messages, not a network. Local queries often return in under a millisecond, and [the numbers are measured, not guessed](PERFORMANCE.md).
-- **Safe writes.** Every edit, insert, delete and schema change shows you the exact SQL first, checks the original values before writing, and tells you when a transaction is open.
+- **Safe writes.** Every edit, insert, delete and schema change shows you the exact SQL first, checks the original values before writing, and tells you when a transaction is open. Connections can be [read only](docs/USER-GUIDE.md#read-only-connections), and production ones get a stricter review.
 - **Real connections.** PostgreSQL and MySQL use verified TLS by default, with SSH tunnels through your system OpenSSH and strict host key checks. Presets for MariaDB, CockroachDB, Amazon RDS and Aurora.
 - **Yours to shape.** Light, dark and dimmed themes, nine accent colors, your own font and zoom, a configurable SQL editor and rebindable shortcuts.
 

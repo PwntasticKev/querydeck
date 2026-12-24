@@ -54,6 +54,9 @@ import { useStableHandlers } from "./stable";
 import { useTransactions } from "./Transaction";
 import { disconnectNote, quitWarning } from "./transaction.mjs";
 import { SchemaPicker } from "./SchemaPicker";
+import { Lost } from "./Lost";
+import { useRecovery } from "./useRecovery";
+import { connectionLabel, signInRefused, writeLock } from "./safety.mjs";
 import { TextMenu } from "./TextMenu";
 import "./style.css";
 import "./studio.css";
@@ -259,9 +262,10 @@ function App({ demo, first, session }) {
         ),
       );
     } catch (e) {
-      error(e.message);
+      if (!e.lost) error(e.message);
     }
   }
+  useRecovery(setProfiles);
   const transactions = useTransactions({
     profiles,
     tabs,
@@ -312,7 +316,8 @@ function App({ demo, first, session }) {
         finish({});
         return e.message;
       }
-      finish({ error: e.message, grid: null });
+      // Rows already on screen outlive the session that read them.
+      finish(e.lost && t.grid ? {} : { error: e.message, grid: null });
     }
   }
   async function exportTable() {
@@ -416,6 +421,20 @@ function App({ demo, first, session }) {
       });
       if (e.queued)
         change(id, { busy: false, error: e.message, requestId: null });
+      else if (e.lost)
+        // The banner explains it. Earlier results stay to be read or copied.
+        setTabs((prev) =>
+          prev.map((t) =>
+            t.id === id
+              ? {
+                  ...t,
+                  busy: false,
+                  requestId: null,
+                  error: t.grid || !e.lost.sent ? null : e.message,
+                }
+              : t,
+          ),
+        );
       else replace({ error: e.message, grid: null, source: null, fields: [] });
       if (e.retired) {
         recoverRoute(db, id);
@@ -444,7 +463,7 @@ function App({ demo, first, session }) {
         );
         return;
       }
-      if (e.queued) return;
+      if (e.queued || e.lost) return;
     }
     await transactions.track(db);
     if (!plan && changesSchema(sql)) await refresh(db);
@@ -480,6 +499,8 @@ function App({ demo, first, session }) {
   async function connect(p, url, secret) {
     guardDrafts(p);
     const id = p.id || "db-" + Date.now();
+    const lost = profiles.find((x) => x.id === id && x.lost);
+    let opened = false;
     try {
       await call("open", {
         db: id,
@@ -487,12 +508,15 @@ function App({ demo, first, session }) {
         existing: !!p.id,
         ca: p.ca,
         ssh: sshRequest(p.ssh, secret),
+        readOnly: !!p.readOnly,
       });
+      opened = true;
       sessionLogins.set(id, { key: loginKey(p), url, secret });
       const next = {
         ...p,
         id,
         retired: false,
+        lost: undefined,
         transaction: null,
         scope: await sessionScope({ ...p, id }),
         tables: await catalog(id),
@@ -504,12 +528,21 @@ function App({ demo, first, session }) {
       modal(null);
       if (dialog?.draft) open(id, null, null, dialog.draft.sql);
       else {
-        const previous = resume(route, tabs, id);
-        if (previous) switchTo(previous);
-        else open(id);
+        // Table tabs name relations in the schema the lost session used.
+        const stale = (t) =>
+          lost && lost.scope !== next.scope && t.db === id && t.table;
+        const kept = tabs.filter((t) => !stale(t));
+        if (kept.length < tabs.length)
+          setTabs((prev) => prev.filter((t) => !stale(t)));
+        const previous = resume(route, kept, id);
+        if (!previous) open(id);
+        else if (previous.id !== route.current) switchTo(previous);
+        else if (previous.table && !previous.grid)
+          load(previous, previous.offset);
       }
     } catch (e) {
-      await call("close", { db: id });
+      // While a session is lost its worker keeps saying so.
+      if (opened || !lost) await call("close", { db: id });
       throw e;
     }
   }
@@ -624,7 +657,13 @@ function App({ demo, first, session }) {
         setProfiles((list) =>
           list.map((x) =>
             x.id === p.id
-              ? { ...x, retired: false, tables: undefined, transaction: null }
+              ? {
+                  ...x,
+                  retired: false,
+                  lost: undefined,
+                  tables: undefined,
+                  transaction: null,
+                }
               : x,
           ),
         );
@@ -690,7 +729,7 @@ function App({ demo, first, session }) {
   function choose(p) {
     if (overlay) dismiss();
     if (!p.id) return add();
-    if (!p.tables) return reconnect(p);
+    if (!p.tables) return p.lost ? recover(p) : reconnect(p);
     const previous = resume(route, tabs, p.id);
     if (previous) switchTo(previous);
     else open(p.id);
@@ -712,6 +751,29 @@ function App({ demo, first, session }) {
       await connect(p, login.url, login.secret);
     } catch (e) {
       modal({ connect: true, initial: p, failure: e.message ?? String(e) });
+    } finally {
+      setConnecting(null);
+    }
+  }
+  // Reopens a lost session with the sign-in used earlier in this run. It
+  // never repeats a statement. The dialog opens only when the server asks
+  // for the password again.
+  async function recover(p) {
+    if (connecting) return;
+    const login = sessionLogins.get(p.id);
+    if (login?.key !== loginKey(p)) return reconnect(p);
+    setConnecting(p.id);
+    try {
+      await connect(p, login.url, login.secret);
+    } catch (e) {
+      const failure = e.message ?? String(e);
+      if (signInRefused(failure))
+        return modal({ connect: true, initial: p, failure });
+      setProfiles((list) =>
+        list.map((x) =>
+          x.id === p.id && x.lost ? { ...x, lost: { ...x.lost, failure } } : x,
+        ),
+      );
     } finally {
       setConnecting(null);
     }
@@ -869,6 +931,14 @@ function App({ demo, first, session }) {
           back={back && (() => travel(back))}
           forward={forward && (() => travel(forward))}
         />
+        {profile.lost && (
+          <Lost
+            profile={profile}
+            busy={connecting === profile.id}
+            reconnect={() => recover(profile)}
+            details={() => modal({ connect: true, initial: profile })}
+          />
+        )}
         {tab ? (
           <React.Fragment key={tab.id}>
             {!tab.table && (
@@ -877,7 +947,11 @@ function App({ demo, first, session }) {
                 profile={profile}
                 tables={profile.tables}
                 onRun={run}
-                onReconnect={() => modal({ connect: true, initial: profile })}
+                onReconnect={() =>
+                  profile.lost
+                    ? recover(profile)
+                    : modal({ connect: true, initial: profile })
+                }
                 onCancel={cancelQuery}
                 onFiles={() => modal({ files: true })}
                 onChange={(sql) => change(tab.id, { sql })}
@@ -911,7 +985,8 @@ function App({ demo, first, session }) {
                 });
               }}
               engine={profile.engine}
-              connection={profile.name}
+              connection={connectionLabel(profile)}
+              lock={writeLock(profile)}
               onSchema={async (edit) => {
                 const updateColumn = (part) =>
                   edit.kind === "rename" && part?.column === edit.from

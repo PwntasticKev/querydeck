@@ -414,6 +414,7 @@ function Results({
   error,
   engine,
   connection,
+  lock = "",
   onSchema,
   patchResult,
   openDraft,
@@ -571,6 +572,7 @@ function Results({
     (tab.kind === "table" || !!tab.source) &&
     keys.length > 0 &&
     !schema &&
+    !lock &&
     !unsafeKey;
   const structure = useMemo(
     () =>
@@ -872,14 +874,16 @@ function Results({
     filterTo: schema ? null : filterTo,
     // Only the table view can match exactly and match null.
     exactFilter: !!table,
-    change: fullTable && keys.length && !editor.draft ? setAction : null,
+    change:
+      fullTable && keys.length && !lock && !editor.draft ? setAction : null,
     rows: displayed,
     columns,
     engine,
     target: copyTarget,
     error,
   });
-  const alter = schema && tab.kind === "table" && grid && !busy;
+  const alterable = schema && tab.kind === "table" && grid && !busy;
+  const alter = alterable && !lock;
   // Narrow to rows holding a value. Tables filter in the database through
   // the table view, so every page is searched. Results filter loaded rows.
   async function filterTo(column, value, exclude = false) {
@@ -996,9 +1000,11 @@ function Results({
               )}
             </>
           )}
-          {alter && (
+          {alterable && (
             <button
               className="addColumn"
+              disabled={!!lock}
+              title={lock || undefined}
               onClick={() => setColumn({})}
               aria-label="Add column"
             >
@@ -1012,7 +1018,8 @@ function Results({
               label="Insert row"
               className="icon insert-action"
               glyph={Plus}
-              disabled={!grid || busy}
+              title={lock || "Insert row"}
+              disabled={!grid || busy || !!lock}
               onClick={() => setAction({})}
             />
           )}
@@ -1472,7 +1479,8 @@ function Results({
                   title={table + " is empty"}
                   action={
                     tab.kind === "table" &&
-                    !!keys.length && (
+                    !!keys.length &&
+                    !lock && (
                       <button
                         className="primary"
                         disabled={busy}
@@ -1484,7 +1492,7 @@ function Results({
                     )
                   }
                 >
-                  {tab.kind === "table" && keys.length
+                  {tab.kind === "table" && keys.length && !lock
                     ? "Add the first row. You review the SQL before it runs."
                     : "There are no rows to show."}
                 </EmptyState>
@@ -1594,7 +1602,7 @@ function Results({
         ) : (
           <span>
             <LockKeyhole size={12} />
-            <span className="wide" title={grid?.readOnlyReason}>
+            <span className="wide" title={lock || grid?.readOnlyReason}>
               Read only
             </span>
           </span>
@@ -1716,6 +1724,7 @@ export const Grid = React.memo(Results, (a, b) => {
     a.tab.busy === b.tab.busy &&
     a.tab.error === b.tab.error &&
     a.connection === b.connection &&
+    a.lock === b.lock &&
     a.engine === b.engine
   );
 });

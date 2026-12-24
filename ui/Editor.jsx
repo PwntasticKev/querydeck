@@ -11,6 +11,9 @@ import RunOptions from "./RunOptions";
 import "./outline.css";
 import { reviewReason, columnSource } from "./manual.mjs";
 import Review from "./Review";
+import { dangers } from "./danger.mjs";
+import { isProduction } from "./safety.mjs";
+import { ConnectionTags } from "./ConnectionTags";
 import { basicSetup } from "codemirror";
 import { Decoration, EditorView } from "@codemirror/view";
 import { sql, SQLite, PostgreSQL, MySQL } from "@codemirror/lang-sql";
@@ -261,11 +264,15 @@ export function Editor({
     }
     if (!text.trim()) return;
     // Run current is a deliberate, single-statement chord: skip the review.
-    const reason = mode === "current" && !reviewed ? null : reviewReason(text);
+    // Not on production, where a caret one line off can reach live data.
+    const production = isProduction(profile);
+    const direct = mode === "current" && !reviewed && !production;
+    const reason = direct ? null : reviewReason(text);
     if (!reason) return onRun(text);
     const pending = {
       reason,
       text,
+      dangers: production ? dangers(text, profile.engine) : [],
       label: current
         ? "Current statement"
         : selected
@@ -330,7 +337,7 @@ export function Editor({
         }}
       >
         <div className="tools">
-          {profile.retired ? (
+          {profile.retired && !profile.lost ? (
             <button className="primary" onClick={onReconnect}>
               Reconnect
             </button>
@@ -357,7 +364,7 @@ export function Editor({
               selected={selected}
               run={run}
               busy={tab.busy}
-              disabled={tab.busy || !tab.sql.trim()}
+              disabled={tab.busy || !tab.sql.trim() || !!profile.lost}
             />
           )}
           <div className="tool-group" role="group" aria-label="Editor tools">
@@ -390,6 +397,7 @@ export function Editor({
             <span className="wide">{profile.engine}</span>
             <span className="narrow">{profile.name}</span>
           </span>
+          <ConnectionTags profile={profile} />
         </div>
         <div className="editor-body">
           <div
