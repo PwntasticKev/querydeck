@@ -29,8 +29,10 @@ pub struct MysqlSession {
     pub conn: Conn,
     pub control: Control,
     pub(crate) read_only: bool,
-    // Declared last so it outlives the connection's quit message on drop.
+    // Declared after conn so it outlives the connection's quit message on drop.
     _tunnel: Option<crate::ssh::Tunnel>,
+    // Cancellation connections read the included roots again.
+    _roots: Option<crate::rds::BundleFile>,
 }
 impl MysqlSession {
     pub fn try_connect(builder: OptsBuilder) -> Result<Self, mysql::Error> {
@@ -54,6 +56,7 @@ impl MysqlSession {
             control,
             read_only: false,
             _tunnel: None,
+            _roots: None,
         })
     }
 
@@ -62,6 +65,14 @@ impl MysqlSession {
     pub fn with_tunnel(self, tunnel: crate::ssh::Tunnel) -> Self {
         Self {
             _tunnel: Some(tunnel),
+            ..self
+        }
+    }
+
+    /// Keeps the included RDS roots on disk for as long as this session.
+    pub(crate) fn with_roots(self, roots: Option<crate::rds::BundleFile>) -> Self {
+        Self {
+            _roots: roots,
             ..self
         }
     }

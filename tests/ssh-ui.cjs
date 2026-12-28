@@ -189,6 +189,50 @@ async function main() {
     await page.setViewportSize({ width: 390, height: 844 });
     await dialog.locator(".connect-body").evaluate((e) => (e.scrollTop = 380));
     await snap("mobile", page);
+
+    // An RDS host connects through SSH without choosing a CA certificate.
+    const rdsHost = "main-db.c0example.us-east-1.rds.amazonaws.com";
+    const fillRds = async () => {
+      await dialog.getByLabel("Host", { exact: true }).fill(rdsHost);
+      await dialog.getByLabel("Database", { exact: true }).fill("orders");
+      await dialog.getByLabel("User", { exact: true }).fill("analyst");
+      await dialog.getByLabel("SSH host").fill("bastion.example.com");
+      await dialog.getByLabel("SSH user").fill("deploy");
+    };
+    await fillRds();
+    await dialog
+      .getByPlaceholder("Amazon RDS certificates included")
+      .scrollIntoViewIfNeeded();
+    await snap("rds-mobile", page);
+    await page.setViewportSize({ width: 1380, height: 860 });
+    const showCa = () =>
+      dialog
+        .getByLabel("Host", { exact: true })
+        .evaluate((e) => e.scrollIntoView({ block: "start" }));
+    await showCa();
+    await snap("rds-dark");
+    await button("Cancel").click();
+    await page
+      .getByRole("button", { name: "Switch theme", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "New connection", exact: true })
+      .click();
+    await button("MySQL").click();
+    await dialog.getByLabel("Connect through SSH").check();
+    await button("SSH agent").click();
+    await fillRds();
+    await showCa();
+    await snap("rds-light");
+    await button("Test connection").click();
+    await dialog.getByText(FINGERPRINT, { exact: false }).waitFor();
+    await button("Trust and test").click();
+    await dialog.getByText(/Connection successful/).waitFor();
+    const tested = sent.findLast((m) => m.op === "test");
+    assert.ok(tested.url.includes(rdsHost));
+    assert.ok(!tested.ca, "no CA file is needed for RDS");
+    await showCa();
+    await snap("rds-tested");
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

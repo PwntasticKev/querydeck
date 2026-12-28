@@ -10,6 +10,8 @@ mod liveness;
 mod mysql_reach;
 mod paging;
 mod pg_stream;
+mod private_dir;
+mod rds;
 mod read_only;
 mod remote_cancel;
 mod row;

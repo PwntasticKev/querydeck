@@ -49,7 +49,14 @@ function TrustedKey({ hostKey, forget }) {
 
 // Fields for the SSH server in front of the database. The password or key
 // passphrase is submitted with the form and never stored.
-export function SshFields({ initial, hostKey, forget, mysqlTls, picker }) {
+export function SshFields({
+  initial,
+  hostKey,
+  forget,
+  mysqlTls,
+  amazon,
+  picker,
+}) {
   const [on, setOn] = useState(!!initial);
   const [auth, setAuth] = useState(initial?.auth ?? "password");
   return (
@@ -164,9 +171,9 @@ export function SshFields({ initial, hostKey, forget, mysqlTls, picker }) {
           </small>
           {mysqlTls && (
             <small>
-              Through SSH, MySQL TLS needs the server’s CA certificate. The
-              certificate chain is checked but its host name is not, so any
-              certificate from that CA is accepted.
+              {amazon
+                ? "Through SSH, MySQL checks that the certificate comes from Amazon RDS but not its host name, so another RDS server’s certificate is also accepted."
+                : "Through SSH, MySQL TLS needs the server’s CA certificate. The certificate chain is checked but its host name is not, so any certificate from that CA is accepted."}
             </small>
           )}
         </>
