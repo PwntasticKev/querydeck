@@ -112,6 +112,47 @@ export const inProject = (profile, selected) =>
 export const projectIsLive = (profiles, name) =>
   profiles.some((p) => p.project === name && !!p.tables);
 
+// Project images are small PNG data URLs keyed by project name. Anything
+// else in storage is ignored.
+export function cleanImages(value) {
+  if (!value || typeof value !== "object") return {};
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      ([, url]) =>
+        typeof url === "string" && url.startsWith("data:image/png;base64,"),
+    ),
+  );
+}
+
+export const projectImage = (images, name) =>
+  Object.hasOwn(images, name) ? images[name] : "";
+
+// An empty `url` removes the image.
+export function withImage(images, name, url) {
+  const { [name]: _old, ...rest } = images;
+  return url ? { ...rest, [name]: url } : rest;
+}
+
+export function renameImage(images, from, to) {
+  const url = projectImage(images, from);
+  return url ? withImage(withImage(images, from, ""), to, url) : images;
+}
+
+// Where an image goes in a square of `size`: whole, centred and undistorted,
+// so a wide logo is never cropped.
+export function fitSquare(width, height, size) {
+  // An SVG without its own size reports 0.
+  const w = width || size;
+  const h = height || size;
+  const scale = size / Math.max(w, h);
+  return {
+    x: (size - w * scale) / 2,
+    y: (size - h * scale) / 2,
+    width: w * scale,
+    height: h * scale,
+  };
+}
+
 export function projectInitials(name) {
   const words = cleanProject(name).split(" ").filter(Boolean);
   if (!words.length) return "";

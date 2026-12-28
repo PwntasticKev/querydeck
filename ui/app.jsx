@@ -977,6 +977,9 @@ function App({ demo, first, session, notice }) {
       }
     },
     renameProject: (name) => modal({ projectName: true, rename: name }),
+    setProjectImage: (name, file) =>
+      projectState.setImage(name, file).catch((e) => error(e.message)),
+    removeProjectImage: (name) => projectState.removeImage(name),
     removeProject: (name) =>
       modal({
         message:
@@ -1005,6 +1008,7 @@ function App({ demo, first, session, notice }) {
             available={updateInfo.version}
             profiles={profiles}
             projects={projectState.projects}
+            projectImages={projectState.images}
             project={projectState.selected}
             theme={theme === "dimmed" ? "dark" : theme}
             activeDb={profile.id}

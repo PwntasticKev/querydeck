@@ -210,6 +210,66 @@ async function journey(page) {
   console.log("Dragging connections into projects passed");
 }
 
+// A project image replaces the initials, survives a rename and a reload,
+// and goes away with Remove image.
+async function images(page) {
+  const { snap } = helpers(page);
+  const tile = (name) => page.locator('.rail-tile[aria-label="' + name + '"]');
+  const menu = async (name, item) => {
+    await tile(name).click({ button: "right" });
+    await page.getByRole("button", { name: item, exact: true }).click();
+  };
+  const choose = async (item, file) => {
+    const chooser = page.waitForEvent("filechooser");
+    await menu("Fleetworks", item);
+    await (await chooser).setFiles(file);
+  };
+  // Waits for a loaded image other than `old`, and returns its source.
+  const shown = async (name, old = "") => {
+    const img = await tile(name).locator("img").elementHandle();
+    await page.waitForFunction(
+      ([el, old]) => el.src !== old && el.complete && el.naturalWidth === 96,
+      [img, old],
+    );
+    return img.getAttribute("src");
+  };
+  await choose("Add image…", "ui/QueryDeck.png");
+  const first = await shown("Fleetworks");
+  await snap("project-image");
+  await choose("Change image…", {
+    name: "logo.svg",
+    mimeType: "image/svg+xml",
+    buffer: Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><rect width="40" height="20" fill="teal"/></svg>',
+    ),
+  });
+  const before = await shown("Fleetworks", first);
+
+  // A file that is not an image is refused and the old image stays.
+  await choose("Change image…", {
+    name: "notes.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("not an image"),
+  });
+  await page.getByText("Choose a PNG, JPEG, WebP, GIF or SVG image.").waitFor();
+  await page.keyboard.press("Escape");
+  assert.equal(
+    await tile("Fleetworks").locator("img").getAttribute("src"),
+    before,
+  );
+
+  await menu("Fleetworks", "Rename project");
+  await page.locator("dialog").getByLabel("Project name").fill("Fleet");
+  await page.getByRole("button", { name: "Rename", exact: true }).click();
+  assert.equal(await shown("Fleet"), before);
+  await page.reload();
+  assert.equal(await shown("Fleet"), before);
+  await menu("Fleet", "Remove image");
+  await tile("Fleet").getByText("F", { exact: true }).waitFor();
+  assert.equal(await tile("Fleet").locator("img").count(), 0);
+  console.log("Project images passed");
+}
+
 async function gallery(page, suffix) {
   const { snap } = helpers(page);
   await snap("groups-" + suffix);
@@ -225,6 +285,7 @@ async function main() {
       colorScheme: "light",
     });
     await journey(light.page);
+    await images(light.page);
     assert.deepEqual(light.errors, []);
     await light.page.close();
     for (const [suffix, options] of [

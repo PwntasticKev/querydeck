@@ -174,3 +174,30 @@ test("connections are grouped by project with the rest last", async () => {
     ],
   );
 });
+
+test("project images follow renames, clear, and ignore damaged storage", async () => {
+  const { cleanImages, projectImage, renameImage, withImage } = await load();
+  const url = "data:image/png;base64,AAAA";
+  assert.deepEqual(cleanImages(null), {});
+  assert.deepEqual(cleanImages({ A: url, B: "https://x.test/a.png", C: 1 }), {
+    A: url,
+  });
+  const images = withImage({}, "Fleetworks", url);
+  assert.equal(projectImage(images, "Fleetworks"), url);
+  assert.equal(projectImage(images, "constructor"), "");
+  assert.deepEqual(renameImage(images, "Fleetworks", "Fleet"), { Fleet: url });
+  assert.deepEqual(renameImage(images, "Fleetworks", "Fleetworks"), images);
+  assert.equal(renameImage(images, "Other", "X"), images);
+  assert.deepEqual(withImage(images, "Fleetworks", ""), {});
+});
+
+test("project images fit whole inside the square tile", async () => {
+  const { fitSquare } = await load();
+  assert.deepEqual(fitSquare(192, 96, 96), {
+    x: 0,
+    y: 24,
+    width: 96,
+    height: 48,
+  });
+  assert.deepEqual(fitSquare(0, 0, 96), { x: 0, y: 0, width: 96, height: 96 });
+});
