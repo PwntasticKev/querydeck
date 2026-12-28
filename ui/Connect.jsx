@@ -4,6 +4,7 @@ import { EngineLogo } from "./Brand";
 import { Icon, useBackdrop } from "./shared";
 import {
   windows,
+  amazonRds,
   engines,
   connection,
   local,
@@ -141,6 +142,7 @@ function ServerFields({ provider, initial, rds, tunnel, ...picker }) {
   const [host, setHost] = useState(initial?.host ?? (rds ? "" : "localhost"));
   const [tls, setTls] = useState(initial?.tls ?? true);
   const required = rds || !local(host);
+  const amazon = amazonRds(host);
   return (
     <>
       <div className="host-row">
@@ -215,21 +217,24 @@ function ServerFields({ provider, initial, rds, tunnel, ...picker }) {
         <FileLine
           name="ca"
           label="CA certificate (optional)"
-          placeholder="System trust store"
+          placeholder={
+            amazon ? "Amazon RDS certificates included" : "System trust store"
+          }
           initial={initial?.ca}
           {...picker}
         />
       )}
       {rds && (
         <small>
-          Use the AWS endpoint hostname. Choose the RDS CA bundle in PEM format
-          if needed. For a private endpoint, connect through an SSH server in
-          the same network.
+          Use the AWS endpoint hostname. Amazon’s RDS certificates are included.
+          For a private endpoint, connect through an SSH server in the same
+          network.
         </small>
       )}
       <SshFields
         initial={initial?.ssh}
         {...tunnel}
+        amazon={amazon}
         mysqlTls={provider.engine === "MySQL" && (required || tls)}
         picker={picker}
       />

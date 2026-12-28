@@ -24,6 +24,12 @@ export const engines = [
 export const local = (host) =>
   /^(localhost|127\.0\.0\.1|::1|\[::1\])$/i.test(host.trim());
 
+// Hosts whose certificates come from the RDS authorities included with the
+// app. GovCloud uses others. Keep in step with `covers` in src/rds.rs.
+export const amazonRds = (host) =>
+  /\.rds\.amazonaws\.com$/i.test(host.trim()) &&
+  !/\.us-gov-[^.]*\.rds\.amazonaws\.com$/i.test(host.trim());
+
 function serverUrl({ engine, host, port, user, database, tls }, password) {
   const address =
     host.split(":").length > 2 && !host.startsWith("[") ? `[${host}]` : host;
@@ -80,7 +86,7 @@ export function connection(fields, provider, id, rds, onWindows = windows) {
   if (ca && !absolutePath(ca, onWindows))
     throw new Error("Choose a PEM file using its absolute path.");
   const tunnel = fields.has("ssh") ? sshFields(fields, onWindows) : null;
-  if (tunnel && engine === "MySQL" && tls && !ca)
+  if (tunnel && engine === "MySQL" && tls && !ca && !amazonRds(host))
     throw new Error(
       "MySQL through SSH needs the server's CA certificate for TLS. Choose it, or turn off TLS for a database on the SSH server itself.",
     );

@@ -100,6 +100,23 @@ test("MySQL through SSH needs a CA certificate for TLS", async () => {
   assert.equal(connection(local, mysql, null, false, false).profile.tls, false);
 });
 
+test("RDS hosts through SSH use the included certificates", async () => {
+  const { amazonRds, connection } = await engines();
+  const host = "main.c0example.us-east-1.rds.amazonaws.com";
+  const input = fields({ port: "3306", host });
+  const { profile } = connection(input, mysql, null, false, false);
+  assert.equal(profile.tls, true);
+  assert.equal(profile.ca, "");
+  assert.ok(amazonRds(` ${host.toUpperCase()} `));
+  for (const other of [
+    "x.us-east-1.rds.amazonaws.com.example.com",
+    "x.evilrds.amazonaws.com",
+    "x.us-gov-west-1.rds.amazonaws.com",
+    "x.rds.cn-north-1.amazonaws.com.cn",
+  ])
+    assert.equal(amazonRds(other), false, other);
+});
+
 test("SSH fields reject option injection and incomplete sign-in", async () => {
   const { connection } = await engines();
   const make = (extra) => () =>

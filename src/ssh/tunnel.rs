@@ -7,9 +7,9 @@
 //! without dropping its sessions.
 use super::askpass::{self, Askpass, Prompt};
 use super::{Auth, Config, HostKey, explain, host_key::parse_scan, valid_host};
+use crate::private_dir::PrivateDir;
 use std::{
     collections::BTreeMap,
-    fs,
     io::{self, Read},
     net::{Ipv4Addr, TcpListener},
     path::{Path, PathBuf},
@@ -68,41 +68,6 @@ impl Programs {
             keyscan: "ssh-keyscan".into(),
             keygen: "ssh-keygen".into(),
             askpass: std::env::current_exe().ok(),
-        }
-    }
-}
-
-/// A private temporary directory, removed on drop.
-struct PrivateDir(PathBuf);
-
-impl PrivateDir {
-    fn new() -> io::Result<Self> {
-        let mut bytes = [0u8; 8];
-        getrandom::fill(&mut bytes).map_err(|e| io::Error::other(e.to_string()))?;
-        let name: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-        let path = std::env::temp_dir().join(format!("querydeck-ssh-{name}"));
-        let mut builder = fs::DirBuilder::new();
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-        builder.create(&path)?;
-        Ok(Self(path))
-    }
-
-    fn write(&self, name: &str, contents: &str) -> io::Result<PathBuf> {
-        let path = self.0.join(name);
-        let mut options = fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        io::Write::write_all(&mut options.open(&path)?, contents.as_bytes())?;
-        Ok(path)
-    }
-}
-
-impl Drop for PrivateDir {
-    fn drop(&mut self) {
-        if let Err(e) = fs::remove_dir_all(&self.0) {
-            eprintln!("Could not remove the SSH temporary directory: {e}");
         }
     }
 }
@@ -525,6 +490,7 @@ pub fn scan_host_keys(programs: &Programs, host: &str, port: u16) -> Result<Vec<
 mod tests {
     use super::super::{Request, host_key::tests::sample};
     use super::*;
+    use std::fs;
 
     fn config(auth: Auth, key_path: Option<&str>) -> Config {
         Config {
@@ -637,7 +603,7 @@ mod tests {
     #[test]
     fn private_dir_is_owner_only_and_removed() {
         let dir = PrivateDir::new().unwrap();
-        let path = dir.0.clone();
+        let path = dir.path().to_owned();
         let file = dir.write("known_hosts", "x").unwrap();
         #[cfg(unix)]
         {
@@ -688,7 +654,7 @@ mod tests {
         ];
         let scratch = PrivateDir::new().unwrap();
         for (i, (stderr, pinned, known, expected)) in cases.into_iter().enumerate() {
-            let sub = scratch.0.join(i.to_string());
+            let sub = scratch.path().join(i.to_string());
             fs::create_dir(&sub).unwrap();
             let programs = Programs {
                 ssh: fake_ssh(&sub, stderr),
@@ -741,7 +707,7 @@ mod tests {
     #[test]
     fn shutdown_stops_every_registered_ssh_and_removes_its_files() {
         let dir = PrivateDir::new().unwrap();
-        let path = dir.0.clone();
+        let path = dir.path().to_owned();
         let child = Command::new("/bin/sleep").arg("30").spawn().unwrap();
         let pid = child.id();
         let id = NEXT.fetch_add(1, Ordering::Relaxed);

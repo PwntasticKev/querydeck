@@ -1,4 +1,5 @@
 use crate::pg_stream::PgSession;
+use crate::rds;
 use crate::remote_cancel::{INTERRUPTED, MysqlSession};
 use crate::ssh::{self, Tunnel};
 use crate::{Grid, LIMIT};
@@ -228,7 +229,19 @@ fn connect_pg(
         config.ssl_mode(SslMode::Require);
     }
     let mut builder = native_tls::TlsConnector::builder();
-    for cert in load_roots(ca, config.get_ssl_mode() != SslMode::Disable)? {
+    let tls_on = config.get_ssl_mode() != SslMode::Disable;
+    let included = ca.is_none()
+        && tls_on
+        && config
+            .get_hosts()
+            .iter()
+            .all(|h| matches!(h, Host::Tcp(s) if rds::covers(s)));
+    let roots = if included {
+        parse_roots(rds::BUNDLE.as_bytes())?
+    } else {
+        load_roots(ca, tls_on)?
+    };
+    for cert in roots {
         builder.add_root_certificate(cert);
     }
     let tls = builder.build().map_err(|e| e.to_string())?;
@@ -260,14 +273,21 @@ fn connect_mysql(
     // Validate before connecting. This driver accepts a path and reads
     // all the PEM roots itself when negotiating the TLS connection.
     load_roots(ca, tls)?;
-    if ssh.is_some() && tls && ca.is_none() {
+    let included = (tls && ca.is_none() && rds::covers(&opts.get_ip_or_hostname()))
+        .then(rds::BundleFile::new)
+        .transpose()?;
+    let roots = ca
+        .map(std::path::PathBuf::from)
+        .or_else(|| included.as_ref().map(|file| file.path().to_owned()));
+    if ssh.is_some() && tls && roots.is_none() {
         return Err(MYSQL_SSH_TLS.into());
     }
     let ssl = tls.then(|| {
         SslOpts::default()
-            .with_root_cert_path(ca.map(std::path::PathBuf::from))
+            .with_root_cert_path(roots)
             // Through a tunnel the driver would compare the certificate with
-            // 127.0.0.1. The chain is still verified against the chosen CA.
+            // 127.0.0.1. The chain is still verified against the chosen CA,
+            // or against Amazon's for an RDS host.
             .with_danger_skip_domain_validation(ssh.is_some())
     });
     let (host, port) = (opts.get_ip_or_hostname().into_owned(), opts.get_tcp_port());
@@ -282,7 +302,8 @@ fn connect_mysql(
         .tcp_keepalive_probe_interval_secs(Some(KEEPALIVE_INTERVAL.as_secs() as u32))
         .tcp_keepalive_probe_count(Some(KEEPALIVE_PROBES));
     let Some(ssh) = ssh else {
-        return crate::mysql_reach::connect(builder, &host, port, !tls, TIMEOUT);
+        return crate::mysql_reach::connect(builder, &host, port, !tls, TIMEOUT)
+            .map(|session| session.with_roots(included));
     };
     // The SSH server resolves the database host, so local address fallback
     // does not apply. Plain text was already limited to localhost above.
@@ -292,7 +313,7 @@ fn connect_mysql(
         .ip_or_hostname(Some("127.0.0.1"))
         .tcp_port(tunnel.port());
     match MysqlSession::try_connect(builder) {
-        Ok(session) => Ok(session.with_tunnel(tunnel)),
+        Ok(session) => Ok(session.with_tunnel(tunnel).with_roots(included)),
         Err(e) => Err(tunnel.diagnose(crate::diagnose::explain(e.to_string()))),
     }
 }
@@ -483,6 +504,29 @@ mod tests {
                 .unwrap();
             assert!(conflict.contains("requires TLS"), "{conflict}");
         }
+    }
+
+    #[test]
+    fn mysql_through_ssh_needs_a_ca_except_for_rds_hosts() {
+        let connect = |host: &str| {
+            // Port 1 on loopback refuses, so an accepted host stops at SSH.
+            let ssh: ssh::Request = serde_json::from_value(serde_json::json!({
+                "host": "127.0.0.1", "port": 1, "user": "nobody", "auth": "agent",
+            }))
+            .unwrap();
+            let url = format!("mysql://demo@{host}/demo?sslmode=require");
+            Server::connect(&url, None, Some(ssh.validate().unwrap()))
+                .err()
+                .unwrap()
+        };
+        assert_eq!(connect("db.example.org"), MYSQL_SSH_TLS);
+        let rds = connect("main.c0example.us-east-1.rds.amazonaws.com");
+        assert_ne!(rds, MYSQL_SSH_TLS);
+    }
+
+    #[test]
+    fn the_included_rds_bundle_parses() {
+        assert!(parse_roots(rds::BUNDLE.as_bytes()).unwrap().len() > 100);
     }
 
     #[test]
