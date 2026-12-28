@@ -429,11 +429,14 @@ export const Sidebar = memo(function Sidebar({
   available,
   choose,
   projects,
+  projectImages,
   project: selected,
   selectProject,
   newProject,
   renameProject,
   removeProject,
+  setProjectImage,
+  removeProjectImage,
   moveConnection,
   profile,
   activeDb,
@@ -543,12 +546,15 @@ export const Sidebar = memo(function Sidebar({
       <div className="sidebar-body">
         <ProjectRail
           projects={projects}
+          images={projectImages}
           profiles={profiles}
           selected={selected}
           select={selectProject}
           create={newProject}
           rename={renameProject}
           remove={removeProject}
+          setImage={setProjectImage}
+          removeImage={removeProjectImage}
           drag={dragging.drag}
         />
         <div className="sidebar-main">

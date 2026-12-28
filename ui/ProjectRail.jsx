@@ -1,7 +1,15 @@
-import React, { memo, useState } from "react";
-import { Layers, Pencil, Plus, Trash2 } from "lucide-react";
+import React, { memo, useRef, useState } from "react";
+import {
+  ImageOff,
+  ImagePlus,
+  Layers,
+  Pencil,
+  Plus,
+  Trash2,
+} from "lucide-react";
 import { ContextMenu, menuPosition } from "./ContextMenu";
-import { projectInitials, projectIsLive } from "./projects.mjs";
+import { imageTypes } from "./projectImage";
+import { projectImage, projectInitials, projectIsLive } from "./projects.mjs";
 
 // Arrow keys move between rail buttons, like a toolbar.
 function moveFocus(e) {
@@ -19,7 +27,19 @@ function moveFocus(e) {
   items[next]?.focus();
 }
 
-function Tile({ name, live, selected, select, rename, remove, over }) {
+function Tile({
+  name,
+  image,
+  live,
+  selected,
+  select,
+  rename,
+  remove,
+  setImage,
+  removeImage,
+  over,
+}) {
+  const picker = useRef(null);
   const [menu, setMenu] = useState(null);
   const act = (fn) => () => {
     setMenu(null);
@@ -37,9 +57,25 @@ function Tile({ name, live, selected, select, rename, remove, over }) {
         onClick={() => select(name)}
         onContextMenu={(e) => setMenu(menuPosition(e))}
       >
-        <span aria-hidden="true">{projectInitials(name)}</span>
+        {image ? (
+          <img src={image} alt="" draggable={false} />
+        ) : (
+          <span aria-hidden="true">{projectInitials(name)}</span>
+        )}
         {live && <i className="dot" aria-hidden="true" />}
       </button>
+      <input
+        ref={picker}
+        type="file"
+        hidden
+        accept={imageTypes}
+        aria-label={"Image for " + name}
+        onChange={(e) => {
+          const file = e.target.files[0];
+          e.target.value = "";
+          if (file) setImage(name, file);
+        }}
+      />
       {menu && (
         <ContextMenu target={menu} name={name} close={() => setMenu(null)}>
           <small>{name}</small>
@@ -47,6 +83,16 @@ function Tile({ name, live, selected, select, rename, remove, over }) {
             <Pencil />
             Rename project
           </button>
+          <button onClick={act(() => picker.current.click())}>
+            <ImagePlus />
+            {image ? "Change image…" : "Add image…"}
+          </button>
+          {image && (
+            <button onClick={act(removeImage)}>
+              <ImageOff />
+              Remove image
+            </button>
+          )}
           <button onClick={act(remove)}>
             <Trash2 />
             Remove project
@@ -59,12 +105,15 @@ function Tile({ name, live, selected, select, rename, remove, over }) {
 
 export const ProjectRail = memo(function ProjectRail({
   projects,
+  images,
   profiles,
   selected,
   select,
   create,
   rename,
   remove,
+  setImage,
+  removeImage,
   drag,
 }) {
   const over = drag?.target?.key;
@@ -89,10 +138,11 @@ export const ProjectRail = memo(function ProjectRail({
         <Tile
           key={name}
           name={name}
+          image={projectImage(images, name)}
           live={projectIsLive(profiles, name)}
           selected={selected === name}
           over={over === "project:" + name}
-          {...{ select, rename, remove }}
+          {...{ select, rename, remove, setImage, removeImage }}
         />
       ))}
       <button
