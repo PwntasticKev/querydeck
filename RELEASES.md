@@ -6,7 +6,7 @@ The app displays its version under About and updates in the sidebar. The Rust an
 
 Every merge to `main` runs `.github/workflows/release.yml`:
 
-1. Runs the full CI suite (Rust tests, unit tests, the Chrome UI journey, update helper tests and a Windows build).
+1. Runs the full CI suite (Rust tests, unit tests, the Chrome UI journey, update helper tests and a Windows build). A manual run can skip it: `gh workflow run release.yml -f skip_tests=true`.
 2. Sets the release version to `<major>.<minor>` from `package.json` plus the workflow run number, for example `0.4.17`. To start a new minor or major line, change `package.json` and `Cargo.toml` in a pull request. The patch number always comes from the run number, so versions only go up.
 3. Builds a universal macOS app (Apple silicon and Intel), signs it with the Developer ID, notarizes and staples it, and packages a `.zip` (used by in-app updates) and a `.dmg` (for first installs).
 4. Builds the Windows x64 executable as a `.zip`.
