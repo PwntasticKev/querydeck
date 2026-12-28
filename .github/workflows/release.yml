@@ -11,6 +11,11 @@ on:
   schedule:
     - cron: "17 9 * * *"
   workflow_dispatch:
+    inputs:
+      skip_tests:
+        description: Publish without running the tests
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -74,13 +79,16 @@ jobs:
   test:
     name: Tests
     needs: plan
-    if: needs.plan.outputs.needed == 'true'
+    if: needs.plan.outputs.needed == 'true' && !inputs.skip_tests
     uses: ./.github/workflows/ci.yml
 
   macos:
     name: macOS universal (signed, notarized)
     needs: [plan, test]
-    if: needs.plan.outputs.needed == 'true'
+    # Tests may be skipped only when a manual run asks for it.
+    if: >-
+      !cancelled() && needs.plan.outputs.needed == 'true' &&
+      (needs.test.result == 'success' || (inputs.skip_tests && needs.test.result == 'skipped'))
     runs-on: macos-latest
     environment: release
     timeout-minutes: 120
@@ -135,7 +143,10 @@ jobs:
   windows:
     name: Windows x64
     needs: [plan, test]
-    if: needs.plan.outputs.needed == 'true'
+    # Tests may be skipped only when a manual run asks for it.
+    if: >-
+      !cancelled() && needs.plan.outputs.needed == 'true' &&
+      (needs.test.result == 'success' || (inputs.skip_tests && needs.test.result == 'skipped'))
     runs-on: windows-latest
     timeout-minutes: 40
     env:
@@ -171,6 +182,8 @@ jobs:
   publish:
     name: Publish GitHub release
     needs: [plan, macos, windows]
+    # Explicit, because skipped tests would otherwise skip this job too.
+    if: ${{ !cancelled() && needs.macos.result == 'success' && needs.windows.result == 'success' }}
     runs-on: ubuntu-latest
     environment: release
     permissions:
