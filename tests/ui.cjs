@@ -25,7 +25,10 @@ async function main() {
     const unexpected = [];
     const file = path.join(tmp, "test.sqlite");
     const moved = path.join(tmp, "moved.sqlite");
-    const boot = ["sample", "catalog", "query"].map((op) => [op, "sample"]);
+    const boot = [
+      ["import", "import"],
+      ...["sample", "catalog", "query"].map((op) => [op, "sample"]),
+    ];
     const operations = [];
     const pageRequests = [];
     await page.context().setOffline(true);
@@ -690,6 +693,12 @@ async function main() {
     await snap("mobile-connect");
     await page.setViewportSize({ width: 1240, height: 800 });
     await page.evaluate((moved) => {
+      // Opening everything at launch has its own journey: keep-connected-ui.cjs.
+      const prefs = JSON.parse(localStorage.getItem("preferences") || "{}");
+      localStorage.setItem(
+        "preferences",
+        JSON.stringify({ ...prefs, autoConnect: false }),
+      );
       const saved = JSON.parse(localStorage.getItem("profiles"));
       localStorage.setItem(
         "profiles",

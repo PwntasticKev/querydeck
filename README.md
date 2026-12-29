@@ -71,7 +71,7 @@ Every manual run is kept on your device with its timing, row count and outcome. 
 
 ### Connect to anything you run
 
-SQLite files, PostgreSQL, MySQL, MariaDB, CockroachDB and Amazon RDS or Aurora. TLS is on by default, SSH tunnels are built in, and passwords are never saved.
+SQLite files, PostgreSQL, MySQL, MariaDB, CockroachDB and Amazon RDS or Aurora. TLS is on by default, SSH tunnels are built in, and passwords are kept in Keychain.
 
 <img alt="The new connection dialog with PostgreSQL selected, TLS required and connect through SSH checked" src="docs/media/readme/connect.png">
 
@@ -108,8 +108,8 @@ Every binding can be changed under Settings, Shortcuts.
 ## Your data stays yours
 
 - Release builds check GitHub for a newer QueryDeck at launch and every six hours. That request carries no connection, query or usage data. Development builds never check.
-- Connection profiles, the theme, preferences, open query tabs and query history live in local WebView storage, so your drafts come back after a restart. **Passwords and results are never saved.**
-- Saved profiles start disconnected. Server connections talk only to the database you chose. For fully offline use, stick to local SQLite files or in-memory databases.
+- Connection profiles, the theme, preferences, open query tabs and query history live in local WebView storage, so your drafts come back after a restart. **Results are never saved, and passwords go to Keychain, not into that storage.**
+- Saved connections open at launch and reconnect by themselves. You can turn this off in Settings. Passwords are kept in Keychain or Windows Credential Manager. Server connections talk only to the database you chose. For fully offline use, stick to local SQLite files or in-memory databases.
 
 Every detail, from cancellation semantics to TLS rules and editable result sets, is in the [user guide](docs/USER-GUIDE.md).
 

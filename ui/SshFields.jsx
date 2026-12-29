@@ -56,6 +56,7 @@ export function SshFields({
   mysqlTls,
   amazon,
   picker,
+  saved,
 }) {
   const [on, setOn] = useState(!!initial);
   const [auth, setAuth] = useState(initial?.auth ?? "password");
@@ -130,7 +131,7 @@ export function SshFields({
                 type="password"
                 name="sshSecret"
                 autoComplete="off"
-                placeholder="Not saved with the profile"
+                placeholder={saved ? "Saved" : ""}
               />
             </label>
           )}
@@ -153,7 +154,7 @@ export function SshFields({
                   type="password"
                   name="sshSecret"
                   autoComplete="off"
-                  placeholder="Not saved with the profile"
+                  placeholder={saved ? "Saved, if you entered one" : ""}
                 />
               </label>
             </>

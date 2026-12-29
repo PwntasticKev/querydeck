@@ -1,9 +1,17 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, Plus, Check } from "lucide-react";
+import { statusLabel } from "./keepConnected.mjs";
 import { address, locationFor } from "./navigation.mjs";
 import { EngineLogo } from "./Brand";
 import { ConnectionTags } from "./ConnectionTags";
-export function Switcher({ profiles, profile, lastTitle, add, choose }) {
+export function Switcher({
+  profiles,
+  profile,
+  lastTitle,
+  add,
+  choose,
+  linking,
+}) {
   const [shown, set] = useState(false);
   const box = useRef(null);
   useLayoutEffect(() => {
@@ -45,9 +53,7 @@ export function Switcher({ profiles, profile, lastTitle, add, choose }) {
           <small>
             {profile.tables
               ? locationFor(profile)
-              : profile.lost
-                ? "Connection lost"
-                : "Disconnected"}
+              : statusLabel(profile, linking.includes(profile.id))}
           </small>
         </span>
         <ConnectionTags profile={profile} />
@@ -72,7 +78,9 @@ export function Switcher({ profiles, profile, lastTitle, add, choose }) {
                   {p.engine} · {address(p)}
                 </small>
                 <small>
-                  {!p.tables ? "Reconnect" : (lastTitle(p.id) ?? "New query")}
+                  {!p.tables
+                    ? statusLabel(p, linking.includes(p.id))
+                    : (lastTitle(p.id) ?? "New query")}
                   {p.tables && p.scope ? " · " + p.scope : ""}
                 </small>
               </span>

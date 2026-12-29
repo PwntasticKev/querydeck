@@ -3,7 +3,8 @@ use std::io::{self, BufRead};
 fn main() {
     querydeck::ssh::askpass::run_if_requested();
     let folder = std::env::var_os("QUERYDECK_EXPORT_DIR").map(std::path::PathBuf::from);
-    let mut bridge = querydeck::bridge::Bridge::default();
+    let mut bridge = querydeck::bridge::Bridge::default()
+        .importing(std::env::var_os("QUERYDECK_IMPORT").map(std::path::PathBuf::from));
     for line in io::stdin().lock().lines().map_while(Result::ok) {
         // Stands in for the save dialog: the folder comes from the test's
         // environment and never from a message.

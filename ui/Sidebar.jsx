@@ -49,6 +49,7 @@ import { sqlName } from "./copyFormats.mjs";
 import { SQL_NAME } from "./EditorMenu";
 import { canSwitch, schemaWord } from "./schemaSwitch.mjs";
 import { environmentLabel, inProject } from "./projects.mjs";
+import { statusLabel } from "./keepConnected.mjs";
 import { connectionLabel, writeLock } from "./safety.mjs";
 import { ProjectRail } from "./ProjectRail";
 import { ConnectionGroups } from "./ConnectionList";
@@ -207,10 +208,11 @@ function Source({
   const [menu, setMenu] = useState(null);
   const env = environmentLabel(p.environment);
   const found = p.tables;
-  const pending = connecting === p.id;
+  const pending = connecting.includes(p.id);
+  const editing = ["Edit connection", Pencil, () => edit(p)];
   const quick = [
     found && ["Refresh schema", RefreshCw, () => refresh(p.id)],
-    canEdit(p) && ["Edit connection", Pencil, () => edit(p)],
+    canEdit(p) && editing,
     p.id !== "sample" && ["Duplicate connection", Copy, () => duplicate(p)],
     p.id !== "sample" &&
       (found || p.retired) && ["Disconnect", Unplug, () => disconnect(p)],
@@ -222,8 +224,10 @@ function Source({
     FolderInput,
     () => organize(p),
   ];
-  // Live rows keep removal in the menu so the hover icons stay compact.
-  const icons = found || p.retired ? quick : [...quick, removal];
+  // Live rows keep removal and editing in the menu so the hover icons stay
+  // clear of the name.
+  const live = found || p.retired;
+  const icons = live ? quick.filter((q) => q !== editing) : [...quick, removal];
   const act = (fn) => () => {
     setMenu(null);
     fn();
@@ -248,6 +252,7 @@ function Source({
           p.project,
           address(p),
           p.scope,
+          p.trouble?.message,
         ]
           .filter(Boolean)
           .join(" · ")}
@@ -268,13 +273,7 @@ function Source({
             {p.readOnly && " · "}
             {env && <em className={"env env-" + p.environment}>{env}</em>}
             {env && " · "}
-            {found
-              ? locationFor(p)
-              : pending
-                ? "Connecting…"
-                : p.lost
-                  ? "Connection lost"
-                  : "Disconnected"}
+            {found ? locationFor(p) : statusLabel(p, pending)}
           </small>
         </span>
         <i className={found ? "dot" : "dot off"} />

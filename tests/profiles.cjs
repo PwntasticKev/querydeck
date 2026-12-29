@@ -94,15 +94,20 @@ test("edit replaces a disconnected profile in place and keeps its id", async () 
   assert.equal(next[2], sample);
 });
 
-test("edit refuses connected profiles", async () => {
+test("editing an open profile drops its session, and a crashed one waits", async () => {
   const { editProfile, canEdit } = await load();
-  const connected = { ...server, tables: [] };
-  assert.equal(canEdit(connected), false);
+  const connected = { ...server, tables: [], scope: "public" };
+  assert.equal(canEdit(connected), true);
+  assert.deepEqual(editProfile([connected], { ...server, name: "X" }), [
+    { ...server, name: "X" },
+  ]);
+  const crashed = { ...server, retired: true };
+  assert.equal(canEdit(crashed), false);
   assert.equal(canEdit(server), true);
   assert.equal(canEdit(sample), false);
   assert.throws(
-    () => editProfile([connected], { ...server, name: "X" }),
-    /disconnect/i,
+    () => editProfile([crashed], { ...server, name: "X" }),
+    /reconnect/i,
   );
 });
 

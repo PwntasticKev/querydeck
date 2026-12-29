@@ -11,6 +11,7 @@ import {
   Orbit,
   Check,
   Info,
+  Plug,
 } from "lucide-react";
 import { Modal } from "./shared";
 import { Preferences, mod, shortcut } from "./Preferences";
@@ -25,11 +26,13 @@ import {
 import { Preview } from "./Editor";
 import { Diagnostics } from "./Diagnostics";
 import { contained } from "./Boundary";
+import { windows } from "./engines.mjs";
 
 const sections = {
   Appearance: Palette,
   "Your profile": CircleUserRound,
   "SQL editor": SquareTerminal,
+  Connections: Plug,
   Shortcuts: Keyboard,
   About: Info,
 };
@@ -262,6 +265,31 @@ function EditorSettings({ change }) {
     </div>
   );
 }
+function Connections({ change }) {
+  const { autoConnect } = useContext(Preferences);
+  return (
+    <>
+      <label className="toggle">
+        Keep connections open
+        <input
+          type="checkbox"
+          checked={autoConnect}
+          onChange={(e) => change({ autoConnect: e.target.checked })}
+        />
+      </label>
+      <p>
+        Connects to every saved database when QueryDeck opens, and again after
+        sleep, a network change or a server timeout. QueryDeck never runs a
+        change twice. Disconnect closes one until you open it or restart.
+      </p>
+      <p>
+        Saved passwords are kept in{" "}
+        {windows ? "Windows Credential Manager" : "your Mac’s Keychain"}. To
+        remove one, edit the connection and turn off Save password.
+      </p>
+    </>
+  );
+}
 function Shortcuts({ change }) {
   const { keys } = useContext(Preferences);
   const [record, set] = useState(null);
@@ -350,6 +378,7 @@ function SettingsDialog({ initial, change, close, engine }) {
     Appearance,
     "Your profile": Profile,
     "SQL editor": EditorSettings,
+    Connections,
     Shortcuts,
     About: Diagnostics,
   }[page];

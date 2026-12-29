@@ -75,6 +75,8 @@ export function readPreferences(raw, legacy) {
     theme: ["light", "dark", "dimmed"].includes(theme) ? theme : "system",
     accent: Object.hasOwn(accents, raw?.accent) ? raw.accent : "Indigo",
     font: typeof raw?.font === "string" ? raw.font : "",
+    // Open every saved connection at launch and after it is lost.
+    autoConnect: raw?.autoConnect !== false,
     zoom:
       Number.isInteger(raw?.zoom) && raw.zoom >= 80 && raw.zoom <= 140
         ? raw.zoom

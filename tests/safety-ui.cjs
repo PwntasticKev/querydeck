@@ -142,6 +142,8 @@ async function launch(browser) {
     window.ipc = { postMessage: window.bridge };
     if (localStorage.getItem("profiles")) return;
     localStorage.setItem("profiles", JSON.stringify(seed));
+    // Reconnecting by hand. keep-connected-ui.cjs covers the default.
+    localStorage.setItem("preferences", '{"autoConnect":false}');
   }, profiles());
   await page.goto("https://strata.test/");
   return errors;

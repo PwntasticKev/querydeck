@@ -53,6 +53,7 @@ export function WorkspaceTabs({
   duplicate,
   reopenTab,
   canReopen,
+  linking,
 }) {
   const hint = useHints();
   const strip = useRef();
@@ -115,7 +116,9 @@ export function WorkspaceTabs({
           />
         )}
         {!side && (
-          <Switcher {...{ profiles, profile, lastTitle, add, choose }} />
+          <Switcher
+            {...{ profiles, profile, lastTitle, add, choose, linking }}
+          />
         )}
         <div className="travel">
           <Icon

@@ -15,7 +15,7 @@ export function writeLock(profile) {
   if (profile.lost)
     return "The connection was lost. Reconnect to make changes.";
   if (profile.readOnly)
-    return "This connection is read only. To make changes, disconnect and turn off Read only under Edit connection.";
+    return "This connection is read only. To make changes, turn off Read only under Edit connection.";
   return "";
 }
 

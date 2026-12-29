@@ -78,6 +78,9 @@
   flex: 1 1 260px;
   min-width: 0;
 }
+.lost.back > svg {
+  color: var(--green);
+}
 .lost strong {
   font-weight: 600;
 }

@@ -3,6 +3,7 @@
 import { commands } from "./preferences.mjs";
 import { relationIndex } from "./schema.mjs";
 import { address, compatible } from "./navigation.mjs";
+import { statusLabel } from "./keepConnected.mjs";
 import { environmentLabel } from "./projects.mjs";
 
 // Actions that have a button but no shortcut of their own.
@@ -117,7 +118,7 @@ export function connectionItems(profiles, current) {
       engine: p.provider ?? p.engine,
       detail: [
         environmentLabel(p.environment),
-        p.tables ? "Connected" : p.lost ? "Connection lost" : "Disconnected",
+        p.tables ? "Connected" : statusLabel(p),
         address(p),
       ]
         .filter(Boolean)

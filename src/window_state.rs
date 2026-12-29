@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 pub const MIN_WIDTH: f64 = 640.;
 pub const MIN_HEIGHT: f64 = 420.;
+const FRAME: &str = "window.json";
 const MAX_SIDE: f64 = 16_000.;
 /// How much of the title bar must sit on a display to restore the position.
 const GRIP: f64 = 80.;
@@ -52,7 +53,8 @@ impl Frame {
     }
 }
 
-fn path() -> Option<PathBuf> {
+/// A file in the folder where QueryDeck keeps its own state.
+pub fn app_file(name: &str) -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
     let root = std::env::var_os("HOME").map(|home| {
         PathBuf::from(home)
@@ -64,16 +66,16 @@ fn path() -> Option<PathBuf> {
     #[cfg(not(any(target_os = "macos", windows)))]
     let root: Option<PathBuf> = None;
     let root = root.filter(|p| p.is_absolute())?;
-    Some(root.join("QueryDeck").join("window.json"))
+    Some(root.join("QueryDeck").join(name))
 }
 
 pub fn load() -> Option<Frame> {
-    Frame::parse(&std::fs::read_to_string(path()?).ok()?)
+    Frame::parse(&std::fs::read_to_string(app_file(FRAME)?).ok()?)
 }
 
 /// Best effort: a read-only disk only costs the remembered size.
 pub fn save(frame: &Frame) {
-    let Some(path) = path() else { return };
+    let Some(path) = app_file(FRAME) else { return };
     let Some(dir) = path.parent() else { return };
     if std::fs::create_dir_all(dir).is_err() {
         return;
