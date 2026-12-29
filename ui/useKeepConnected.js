@@ -127,8 +127,18 @@ export function useKeepConnected({
     async back(id) {
       const p = latest.find(id);
       // The page may not have caught up with the loss yet.
-      const lost = p?.lost ?? { notes: [], transaction: p?.transaction };
-      if (!p || !latest.wants({ ...p, tables: undefined, lost })) return false;
+      const lost = p?.lost ?? {
+        notes: [],
+        transaction: p?.transaction,
+        began: p?.began,
+      };
+      // A refused password is not offered again on every request.
+      if (
+        !p ||
+        entry(id).stopped ||
+        !latest.wants({ ...p, tables: undefined, lost })
+      )
+        return false;
       return start({ ...p, lost });
     },
   };

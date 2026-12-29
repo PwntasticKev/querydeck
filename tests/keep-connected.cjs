@@ -46,6 +46,38 @@ test("connections that are open, crashed or lost a transaction are left alone", 
   assert.equal(wantsConnection(lost("unknown")), true);
   assert.equal(wantsConnection(lost("open")), false);
   assert.equal(wantsConnection(lost("failed")), false);
+  // Some servers cannot report the state, so go by what the user ran.
+  const { markLost } = await import("../ui/safety.mjs");
+  const live = { ...saved, tables: [], transaction: "unknown" };
+  const ping = { op: "ping", sent: false, message: "gone" };
+  const script = { op: "query", sent: true, sql: "begin; update t set a = 1" };
+  assert.equal(wantsConnection(markLost(live, ping)), true);
+  assert.equal(
+    wantsConnection(markLost({ ...live, began: true }, ping)),
+    false,
+  );
+  assert.equal(wantsConnection(markLost(live, script)), false);
+  assert.equal(
+    wantsConnection(markLost(live, { ...script, sent: false })),
+    true,
+  );
+});
+
+test("the last word in a script decides whether a transaction is open", async () => {
+  const { leavesOpen } = await import("../ui/transaction.mjs");
+  for (const sql of [
+    "begin",
+    "START  TRANSACTION; update t set a = 1",
+    "commit; begin",
+    "set autocommit = 0",
+    "begin; rollback to savepoint a",
+    "/* first */ begin",
+  ])
+    assert.equal(leavesOpen(sql), true, sql);
+  for (const sql of ["begin; commit", "rollback", "end", "set autocommit=1"])
+    assert.equal(leavesOpen(sql, true), false, sql);
+  assert.equal(leavesOpen("select 'x'", true), true);
+  assert.equal(leavesOpen("select 'x'"), false);
 });
 
 test("only what the user has to know outlives a reconnect", async () => {

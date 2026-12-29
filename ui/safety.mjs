@@ -1,6 +1,7 @@
 // What a connection's settings and state allow, and the reason to show when
 // something is turned off. Rust enforces read only; this only explains it.
 import { environmentLabel } from "./projects.mjs";
+import { leavesOpen } from "./transaction.mjs";
 
 export const isProduction = (profile) => profile.environment === "production";
 
@@ -68,17 +69,21 @@ export function markLost(profile, request) {
   if (!profile.tables && !(said && !said.asked && requestNote(request)))
     return profile;
   const transaction = said ? said.transaction : profile.transaction;
+  const script = request.op === "query" && request.sent ? request.sql : "";
+  const began = said ? said.began : leavesOpen(script ?? "", profile.began);
   return {
     ...profile,
     tables: undefined,
     retired: true,
     transaction: null,
+    began: undefined,
     lost: {
       ...said,
       notes: lossNotes(request, transaction),
       message: said?.message ?? request.message,
       asked: !!requestNote(request),
       transaction,
+      began,
     },
   };
 }

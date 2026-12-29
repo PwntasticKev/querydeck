@@ -21,7 +21,8 @@ export function troubleKind(message) {
 
 // A lost transaction ends with the user's own click. Coming back quietly
 // would let the next statement commit on its own.
-const lostWork = (p) => !!p.lost && visibleState(p.lost.transaction);
+const lostWork = (p) =>
+  !!p.lost && (visibleState(p.lost.transaction) || !!p.lost.began);
 
 // Whether a connection that is not open should be. A session closed by an
 // internal error stays closed: opening it again could repeat the crash.

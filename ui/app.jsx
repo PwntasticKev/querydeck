@@ -69,7 +69,12 @@ import { ProjectModals } from "./ProjectDialogs";
 import { useWorkspaceKeys, useSidebar } from "./workspace";
 import { useStableHandlers } from "./stable";
 import { useTransactions } from "./Transaction";
-import { disconnectNote, quitWarning, visibleState } from "./transaction.mjs";
+import {
+  disconnectNote,
+  leavesOpen,
+  quitWarning,
+  visibleState,
+} from "./transaction.mjs";
 import { SchemaPicker } from "./SchemaPicker";
 import { canSwitch } from "./schemaSwitch.mjs";
 import { CommandPalette } from "./CommandPalette";
@@ -519,6 +524,11 @@ function App({ demo, first, session, notice }) {
           : affected + " affected",
       });
       replace({ ...result, error: null });
+      setProfiles((list) =>
+        list.map((p) =>
+          p.id === db ? { ...p, began: leavesOpen(sql, p.began) } : p,
+        ),
+      );
     } catch (e) {
       complete(e.cancelled || e.queued ? "Cancelled" : "Failed", {
         error: e.message,
@@ -605,6 +615,7 @@ function App({ demo, first, session, notice }) {
         trouble: undefined,
         recovered: undefined,
         transaction: null,
+        began: undefined,
         scope: await sessionScope(p),
         tables: await catalog(p.id),
         login: data,
@@ -612,6 +623,9 @@ function App({ demo, first, session, notice }) {
     } catch (e) {
       // While a session is lost its worker keeps saying so.
       if (opened || !p.lost) await call("close", { db: p.id });
+      // A new connection that is not kept must not leave its password behind.
+      if (opened && p.fresh && keepLogin)
+        await call("forget", { db: p.id }).catch(() => {});
       throw e;
     }
   }
@@ -689,11 +703,13 @@ function App({ demo, first, session, notice }) {
   // Stores an edited connection, and its password when one was typed.
   async function saveEdit({ profile: edited, url, secret }, remember) {
     guardDrafts(edited);
-    const before = profiles.find((p) => p.id === edited.id);
+    // One already opening would come up with the old details.
+    await keep.pending(edited.id);
+    const before = current.find(edited.id);
     // Checks the details before anything is stored.
     editProfile(profiles, edited);
     if (before?.tables) {
-      if (visibleState(before.transaction))
+      if (visibleState(before.transaction) || before.began)
         throw new Error(
           "Commit or roll back the open transaction before saving. Saving reconnects.",
         );
@@ -701,20 +717,25 @@ function App({ demo, first, session, notice }) {
         throw new Error(
           "A request is running on this connection. Wait for it to finish before saving.",
         );
-      await call("close", { db: edited.id });
     }
     let { savedLogin } = before ?? {};
-    if (edited.engine !== "SQLite" && remember) {
+    const server = edited.engine !== "SQLite";
+    const typed = server && (secret || url !== savedUrl(edited));
+    // The password store can refuse, so it goes before the session ends.
+    if (server && remember) {
       const ssh = sshRequest(edited.ssh, secret);
-      const typed = secret || url !== savedUrl(edited);
       if (typed || savedLogin) {
         const { data } = await call("remember", { db: edited.id, url, ssh });
         savedLogin = data.saved || undefined;
       } else savedLogin = undefined;
-    } else if (edited.engine !== "SQLite") {
+    } else if (server) {
       if (savedLogin) await call("forget", { db: edited.id });
       savedLogin = false;
     }
+    if (before?.tables) await call("close", { db: edited.id });
+    // The password just typed replaces the one used earlier in this run.
+    if (typed)
+      sessionLogins.set(edited.id, { key: loginKey(edited), url, secret });
     update(editProfile(profiles, { ...edited, savedLogin }));
     // One the user closed stays closed.
     if (before?.tables || before?.trouble) keep.resume(edited.id);
@@ -874,8 +895,10 @@ function App({ demo, first, session, notice }) {
       action: async () => {
         keep.stop(p.id);
         try {
+          // The password store can refuse, so it goes first. Ask it even when
+          // no login is on record: saving one may have been interrupted.
+          if (p.engine !== "SQLite") await call("forget", { db: p.id });
           if (live) await call("close", { db: p.id });
-          if (p.savedLogin) await call("forget", { db: p.id });
         } catch (e) {
           return error(e.message);
         }

@@ -83,6 +83,7 @@ function play(message) {
   if (!s) return null;
   if (message.op === "open") {
     if (s.down) return { error: s.down };
+    if (s.deny) return { error: DENIED };
     const typed = new URL(message.url).password;
     const known = message.login && vault.has(message.login.id);
     if (s.secret && !typed && !known) return { error: DENIED };
@@ -136,6 +137,7 @@ async function launch(browser) {
     const message = JSON.parse(raw);
     sent.push({ ...message });
     if (message.op === "open" && !names.has(message.db)) await learnNames();
+    if (message.op === "open") await servers[names.get(message.db)]?.hold;
     const reply = play(message);
     if (reply)
       return page.evaluate((v) => window.receive(v), {
@@ -351,6 +353,61 @@ async function editWhileOpen() {
   assert.equal(await page.locator(".cm-content").innerText(), draft);
 }
 
+async function editWhileOpening() {
+  // Details changed while the old ones are still opening win.
+  const production = servers["Orders production"];
+  let release;
+  production.hold = new Promise((done) => {
+    release = done;
+  });
+  await page.reload();
+  await row("Orders production").getByText("Connecting…").waitFor();
+  const before = opens("Orders production");
+  await row("Orders production")
+    .locator("button")
+    .first()
+    .click({ button: "right" });
+  await button("Edit connection").last().click();
+  await page.getByLabel("Read only").uncheck();
+  await page.getByLabel("Password", { exact: true }).fill("rotated");
+  await button("Save").click();
+  await page.waitForTimeout(200);
+  production.hold = null;
+  release();
+  await dialog().waitFor({ state: "detached" });
+  await isOpen("Orders production");
+  assert.equal(opens("Orders production"), before + 1);
+  const last = sent.findLast(
+    (m) => m.op === "open" && names.get(m.db) === "Orders production",
+  );
+  assert.equal(last.readOnly, false);
+  // The password just typed is used, not an earlier one.
+  assert.equal(new URL(last.url).password, "rotated");
+}
+
+async function refusedOnce() {
+  // A refused password is not offered again on every request.
+  const production = servers["Orders production"];
+  await row("Orders production").locator("button").first().click();
+  await page.locator('button[title^="notes · Drag into the editor"]').click();
+  await cell("first").waitFor();
+  const before = opens("Orders production");
+  production.deny = true;
+  production.dead = true;
+  await wake();
+  await banner().getByText(DENIED).waitFor();
+  const strip = page.locator(".tabs .strip button[aria-pressed]");
+  for (let i = 0; i < 3; i++) {
+    await strip.first().click();
+    await strip.last().click();
+    await page.waitForTimeout(100);
+  }
+  assert.equal(opens("Orders production"), before + 1);
+  production.deny = false;
+  await button("Reconnect").click();
+  await isOpen("Orders production");
+}
+
 async function staysClosed() {
   // Disconnect means it, until the connection is opened again.
   await row("Orders production").hover();
@@ -416,6 +473,9 @@ async function main() {
     await lossesHeal();
     console.log("Reconnecting without a click passed");
     await editWhileOpen();
+    await editWhileOpening();
+    await refusedOnce();
+    console.log("Edits and refused passwords passed");
     await staysClosed();
     console.log("Disconnect, the setting and removal passed");
     await damagedImport();

@@ -32,12 +32,22 @@ struct Connection {
 
 const SAME: [&str; 5] = ["engine", "host", "port", "user", "database"];
 
+// Reached another way it can be another server, and its passwords are.
+const SAME_SSH: [&str; 4] = ["host", "port", "user", "auth"];
+
+fn ssh_field<'a>(ssh: Option<&'a Value>, key: &str) -> Option<&'a Value> {
+    ssh.filter(|ssh| !ssh.is_null())?.get(key)
+}
+
 /// The saved connection to the same database, so importing twice, or adding
 /// a password to an existing connection, never makes a duplicate.
 fn existing<'a>(profile: &Map<String, Value>, known: &'a [Value]) -> Option<&'a Value> {
     known.iter().find(|saved| {
         SAME.iter().all(|key| profile.get(*key) == saved.get(*key))
             && profile.get("path") == saved.get("path")
+            && SAME_SSH
+                .iter()
+                .all(|key| ssh_field(profile.get("ssh"), key) == ssh_field(saved.get("ssh"), key))
     })
 }
 
@@ -108,28 +118,74 @@ fn read(path: &Path) -> Result<Option<Import>, String> {
     Ok(Some(import))
 }
 
+/// A connection that passed every check, and the login to save for it.
+struct Ready {
+    profile: Value,
+    login: Option<(String, String, Option<ssh::Request>)>,
+}
+
 /// Returns the connections to add or update, without passwords. The file is
-/// deleted once every password is saved, and kept if anything fails.
+/// deleted once every password is saved. If anything fails it is kept, and
+/// the password store is put back as it was.
 pub fn take(path: &Path, known: &[Value], vault: &dyn Vault) -> Result<Vec<Value>, String> {
     let Some(import) = read(path)? else {
         return Ok(Vec::new());
     };
-    let added = import
+    let ready = import
         .connections
         .into_iter()
-        .map(|connection| add(connection, known, vault))
+        .map(|connection| check(connection, known))
         .collect::<Result<Vec<_>, String>>()?;
-    fs::remove_file(path).map_err(|e| format!("Could not delete the import file. {e}"))?;
-    Ok(added)
+    let mut before = Vec::new();
+    let stored = ready
+        .into_iter()
+        .map(|ready| store(ready, vault, &mut before))
+        .collect::<Result<Vec<_>, String>>()
+        .and_then(|added| {
+            fs::remove_file(path).map_err(|e| format!("Could not delete the import file. {e}"))?;
+            Ok(added)
+        });
+    if stored.is_err() {
+        for (id, login) in before.into_iter().rev() {
+            // The first failure is the one worth reporting.
+            let _ = match login {
+                Some(login) => vault.write(&id, &login),
+                None => vault.delete(&id),
+            };
+        }
+    }
+    stored
 }
 
-fn add(connection: Connection, known: &[Value], vault: &dyn Vault) -> Result<Value, String> {
+/// The page drops profiles it cannot use, so refuse them here instead.
+fn complete(profile: &Value) -> bool {
+    let filled = |key: &str| {
+        profile[key]
+            .as_str()
+            .is_some_and(|text| !text.trim().is_empty())
+    };
+    let port = || {
+        profile["port"]
+            .as_u64()
+            .is_some_and(|port| (1..=65535).contains(&port))
+    };
+    filled("name")
+        && match profile["engine"].as_str() {
+            Some("SQLite") => filled("path"),
+            Some("PostgreSQL" | "MySQL") => {
+                ["host", "user", "database"].into_iter().all(filled) && port()
+            }
+            _ => false,
+        }
+}
+
+fn check(connection: Connection, known: &[Value]) -> Result<Ready, String> {
     let Connection {
         password,
         ssh_password,
         profile,
     } = connection;
-    let mut profile = match existing(&profile, known) {
+    let profile = match existing(&profile, known) {
         // The saved details win. Only the login is new.
         Some(saved) => saved.clone(),
         None => {
@@ -137,15 +193,39 @@ fn add(connection: Connection, known: &[Value], vault: &dyn Vault) -> Result<Val
             Value::Object(profile.into_iter().chain([("id".into(), id)]).collect())
         }
     };
+    if !complete(&profile) {
+        return Err("A connection in the import file is missing its name, type or server details. Nothing was imported.".into());
+    }
+    let ssh = tunnel(&profile, &ssh_password)?;
     if password.is_empty() && ssh_password.is_empty() {
-        return Ok(profile);
+        return Ok(Ready {
+            profile,
+            login: None,
+        });
     }
     let url = server_url(&profile, &password)
         .ok_or("A connection in the import file has a password but no server.")?;
-    let ssh = tunnel(&profile, &ssh_password)?;
     let id = profile["id"].as_str().unwrap_or_default().to_owned();
-    let saved = logins::save(vault, &id, &url, ssh.as_ref())
-        .map_err(|e| format!("Could not save an imported password. {e}"))?;
+    Ok(Ready {
+        profile,
+        login: Some((id, url, ssh)),
+    })
+}
+
+fn store(
+    ready: Ready,
+    vault: &dyn Vault,
+    before: &mut Vec<(String, Option<String>)>,
+) -> Result<Value, String> {
+    let Ready { mut profile, login } = ready;
+    let Some((id, url, ssh)) = login else {
+        return Ok(profile);
+    };
+    let failed = |e| format!("Could not save an imported password. {e}");
+    before.push((id.clone(), vault.read(&id).map_err(failed)?));
+    // A password the file leaves out keeps its saved value.
+    let (url, ssh) = logins::fill(vault, &id, &url, ssh)?;
+    let saved = logins::save(vault, &id, &url, ssh.as_ref()).map_err(failed)?;
     profile["savedLogin"] = Value::Bool(saved);
     Ok(profile)
 }
@@ -215,6 +295,89 @@ mod tests {
         assert_eq!(added[0]["id"], "db-1");
         assert_eq!(added[0]["name"], "My orders");
         assert!(vault.read("db-1").unwrap().is_some());
+    }
+
+    fn through(host: &str) -> Value {
+        json!({"host":host,"port":22,"user":"ubuntu","auth":"password"})
+    }
+
+    #[test]
+    fn the_same_address_through_another_ssh_server_is_another_connection() {
+        let vault = Memory::default();
+        let mut known = server("My orders");
+        known.as_object_mut().unwrap().remove("password");
+        known["id"] = json!("db-1");
+        known["ssh"] = through("a.example.org");
+        let mut other = server("Orders");
+        other["ssh"] = through("b.example.org");
+        other["sshPassword"] = json!("hunter2");
+        let file = file("tunnel", json!([other]));
+        let added = take(&file.0, &[known], &vault).unwrap();
+        assert_ne!(added[0]["id"], "db-1");
+        assert!(vault.read("db-1").unwrap().is_none());
+    }
+
+    #[test]
+    fn a_password_the_file_leaves_out_keeps_its_saved_value() {
+        let vault = Memory::default();
+        let mut known = server("Orders");
+        known.as_object_mut().unwrap().remove("password");
+        known["ssh"] = through("a.example.org");
+        let mut update = known.clone();
+        known["id"] = json!("db-1");
+        update["sshPassword"] = json!("tunnel-new");
+        let url = "postgresql://demo:typed@db.example.org:5432/orders";
+        let ssh = tunnel(&known, "tunnel-old").unwrap();
+        logins::save(&vault, "db-1", url, ssh.as_ref()).unwrap();
+        let file = file("partial", json!([update]));
+        take(&file.0, &[known], &vault).unwrap();
+        let raw = vault.read("db-1").unwrap().unwrap();
+        assert!(raw.contains("typed") && raw.contains("tunnel-new"));
+    }
+
+    #[test]
+    fn one_unusable_connection_leaves_everything_as_it_was() {
+        let vault = Memory::default();
+        let mut known = server("Orders");
+        known["id"] = json!("db-1");
+        let mut nameless = server("");
+        nameless["host"] = json!("other.example.org");
+        let file = file("nameless", json!([server("Orders"), nameless]));
+        assert!(take(&file.0, &[known], &vault).is_err());
+        assert!(file.0.exists());
+        assert!(vault.read("db-1").unwrap().is_none());
+    }
+
+    /// Refuses every password after the first.
+    #[derive(Default)]
+    struct Full(Memory, std::sync::Mutex<Vec<String>>);
+    impl Vault for Full {
+        fn read(&self, id: &str) -> Result<Option<String>, String> {
+            self.0.read(id)
+        }
+        fn write(&self, id: &str, value: &str) -> Result<(), String> {
+            let mut ids = self.1.lock().unwrap();
+            if !ids.is_empty() {
+                return Err("full".into());
+            }
+            ids.push(id.into());
+            self.0.write(id, value)
+        }
+        fn delete(&self, id: &str) -> Result<(), String> {
+            self.0.delete(id)
+        }
+    }
+
+    #[test]
+    fn a_store_that_refuses_halfway_is_put_back() {
+        let vault = Full::default();
+        let mut second = server("Billing");
+        second["database"] = json!("billing");
+        let file = file("full", json!([server("Orders"), second]));
+        assert!(take(&file.0, &[], &vault).is_err());
+        assert!(file.0.exists());
+        let id = vault.1.lock().unwrap()[0].clone();
+        assert!(vault.read(&id).unwrap().is_none());
     }
 
     #[test]
