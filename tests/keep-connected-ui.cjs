@@ -469,6 +469,15 @@ async function bubbles() {
   const text = (name) => row(name).locator("button").first().innerText();
   assert.equal(await text("Orders production"), "Prod");
   assert.equal(await text("Orders development"), "Dev");
+  // Production is not colored like an error.
+  const color = (name) =>
+    row(name)
+      .locator(".env")
+      .evaluate((n) => getComputedStyle(n).color);
+  await row("Orders development").locator("button").first().click();
+  await shows("Orders development");
+  await page.waitForTimeout(200);
+  assert.equal(await color("Orders production"), await color("Orders archive"));
   await row("Orders development").locator("button").first().click();
   await shows("Orders development");
   const tabs = await page.locator(".tabs .strip > div").count();

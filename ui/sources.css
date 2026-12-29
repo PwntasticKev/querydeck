@@ -33,12 +33,6 @@
   flex: none;
   color: var(--sub);
 }
-.source .env-staging {
-  color: var(--gold);
-}
-.source .env-production {
-  color: var(--bad);
-}
 .source .dot.asks {
   background: var(--gold);
 }

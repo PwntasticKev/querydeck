@@ -16,7 +16,9 @@
 .env-tag.env-staging {
   color: var(--gold);
 }
-.env-tag.env-production {
+/* Red means something is wrong, so being on production is not red. The write
+   review is a warning, so there it is. */
+.review .env-tag.env-production {
   color: var(--bad);
 }
 .connect .read-only-field {
