@@ -88,20 +88,26 @@ aside .sidebar-main .sources {
   height: 100%;
   border-radius: inherit;
 }
-/* Only the open project keeps its colors. The status dot always does. */
+/* Only the open project stands out. The others are gray and faded, so black
+   and white logos recede too. The status dot is never dimmed. */
 .rail-tile img {
   filter: grayscale(1);
-  transition: filter 130ms ease-out;
+  opacity: 0.45;
+  transition:
+    filter 130ms ease-out,
+    opacity 130ms ease-out;
 }
 .rail-tile[aria-pressed="true"] img,
 .rail-tile:focus-visible img,
 .rail-tile.drop-target img,
 .rail-tile[data-lifted] img {
   filter: none;
+  opacity: 1;
 }
 @media (hover: hover) {
   .rail-tile:hover img {
     filter: none;
+    opacity: 1;
   }
 }
 .project-rail[data-reordering] .rail-tile {

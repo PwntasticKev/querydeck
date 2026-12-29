@@ -236,12 +236,15 @@ async function images(page) {
   await choose("Add image…", "ui/QueryDeck.png");
   const first = await shown("Fleetworks");
   await snap("project-image");
-  // Gray until it is pointed at or opened. The status dot is never filtered.
+  // Gray and faded until it is pointed at or opened. The status dot is never dimmed.
   const gray = async (want) => {
     const img = await tile("Fleetworks").locator("img").elementHandle();
     await page.waitForFunction(
-      ([el, want]) => getComputedStyle(el).filter === want,
-      [img, want ? "grayscale(1)" : "none"],
+      ([el, want]) => {
+        const { filter, opacity } = getComputedStyle(el);
+        return filter + " " + opacity === want;
+      },
+      [img, want ? "grayscale(1) 0.45" : "none 1"],
     );
   };
   const rest = () => page.mouse.move(700, 400);
