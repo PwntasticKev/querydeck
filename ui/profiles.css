@@ -4,7 +4,53 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: 1px;
+}
+.sources .source + .source {
+  margin-top: 2px;
+}
+.source.menu-open {
+  background: var(--hover);
+}
+.source.working:is(:hover, :focus-within, .menu-open) {
+  background: var(--tint);
+}
+/* The row paints the highlight, so the button inside must not cover it. */
+.sources .source > button:first-child:hover:not(:disabled) {
+  background: none;
+}
+.source.menu-open .icon {
+  opacity: 1;
+}
+/* The button takes the dot's place, centred on it, so pointing at a row never
+   moves or shortens its name. Touch screens show both. */
+@media (min-width: 741px) and (hover: hover) {
+  .source {
+    position: relative;
+  }
+  .source .profile-actions {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: 2.5px;
+  }
+  .source .profile-actions .icon {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    transition: opacity 110ms;
+  }
+  .source .dot {
+    transition: opacity 110ms;
+  }
+  .source:is(:hover, :focus-within, .menu-open) .dot {
+    opacity: 0;
+  }
+  .sources.dragging .source .icon {
+    opacity: 0;
+  }
+  .sources.dragging .source .dot {
+    opacity: 1;
+  }
 }
 .connect .edit-note {
   display: flex;

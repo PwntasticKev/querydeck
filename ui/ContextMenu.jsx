@@ -7,6 +7,12 @@ export function menuPosition(e) {
   return { x: e.clientX || rect.left, y: e.clientY || rect.bottom };
 }
 
+// Opens right under the button that was pressed.
+export function menuBelow(e) {
+  const rect = e.currentTarget.getBoundingClientRect();
+  return { x: rect.left, y: rect.bottom + 4 };
+}
+
 export function ContextMenu({
   target: { x, y },
   name,

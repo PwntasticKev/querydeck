@@ -300,6 +300,10 @@ async function main() {
     await items.filter({ hasText: FAILED_SQL }).click();
     await btn("Go to tab").click();
     await expectDraft(SCRATCH_DRAFT);
+    await page
+      .locator(".source.working")
+      .getByRole("button", { name: "Connection actions" })
+      .click();
     await btn("Disconnect").click();
     await dialog.getByRole("button", { name: "Disconnect" }).click();
     await expectConnection("Storefront");

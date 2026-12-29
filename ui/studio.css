@@ -650,15 +650,6 @@ aside > header .icon {
     grid-row: 2;
   }
 }
-@media (min-width: 741px) and (hover: hover) {
-  .source {
-    position: relative;
-  }
-  .source:not(:hover):not(:focus-within) .profile-actions {
-    position: absolute;
-    right: 3px;
-  }
-}
 aside .sources {
   overflow: auto;
   max-height: 30%;

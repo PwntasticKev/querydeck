@@ -1,7 +1,7 @@
 import { Avatar } from "./Settings";
 import { Settings as Gear } from "lucide-react";
 import { Preferences, shortcut, useHints } from "./Preferences";
-import { ContextMenu, menuPosition } from "./ContextMenu";
+import { ContextMenu, menuBelow, menuPosition } from "./ContextMenu";
 import React, {
   memo,
   useDeferredValue,
@@ -36,6 +36,7 @@ import {
   ChevronsUpDown,
   FolderInput,
   LockKeyhole,
+  Ellipsis,
 } from "lucide-react";
 import { Icon, titleBarPress } from "./shared";
 import { Mark, EngineLogo } from "./Brand";
@@ -183,8 +184,9 @@ const Relation = memo(function Relation({
   );
 });
 // Row classes, including where a dragged connection would land.
-function sourceClass(id, current, drag) {
+function sourceClass(id, current, drag, menu) {
   const names = ["source"];
+  if (menu) names.push("menu-open");
   if (current) names.push("working");
   if (drag?.id === id) names.push("dragged");
   if (drag?.target?.row === id)
@@ -209,32 +211,26 @@ function Source({
   const env = environmentLabel(p.environment);
   const found = p.tables;
   const pending = connecting.includes(p.id);
-  const editing = ["Edit connection", Pencil, () => edit(p)];
-  const quick = [
+  const actions = [
     found && ["Refresh schema", RefreshCw, () => refresh(p.id)],
-    canEdit(p) && editing,
+    canEdit(p) && ["Edit connection", Pencil, () => edit(p)],
     p.id !== "sample" && ["Duplicate connection", Copy, () => duplicate(p)],
     p.id !== "sample" &&
       (found || p.retired) && ["Disconnect", Unplug, () => disconnect(p)],
+    p.id !== "sample" && [
+      "Project and environment",
+      FolderInput,
+      () => organize(p),
+    ],
+    ["Remove connection", Trash2, () => remove(p)],
   ].filter(Boolean);
-  const removal = ["Remove connection", Trash2, () => remove(p)];
-  // Organizing lives only in the menu; the hover row stays short.
-  const organizing = p.id !== "sample" && [
-    "Project and environment",
-    FolderInput,
-    () => organize(p),
-  ];
-  // Live rows keep removal and editing in the menu so the hover icons stay
-  // clear of the name.
-  const live = found || p.retired;
-  const icons = live ? quick.filter((q) => q !== editing) : [...quick, removal];
   const act = (fn) => () => {
     setMenu(null);
     fn();
   };
   return (
     <div
-      className={sourceClass(p.id, current, dragging?.drag)}
+      className={sourceClass(p.id, current, dragging?.drag, menu)}
       data-id={p.id}
       data-project={p.project ?? ""}
     >
@@ -279,9 +275,13 @@ function Source({
         <i className={found ? "dot" : "dot off"} />
       </button>
       <div className="profile-actions">
-        {icons.map(([label, glyph, fn]) => (
-          <Icon key={label} {...{ label, glyph }} onClick={fn} />
-        ))}
+        <Icon
+          glyph={Ellipsis}
+          label="Connection actions"
+          aria-haspopup="dialog"
+          aria-description={p.name}
+          onClick={(e) => setMenu(menuBelow(e))}
+        />
       </div>
       {menu && (
         <ContextMenu target={menu} name={p.name} close={() => setMenu(null)}>
@@ -290,18 +290,16 @@ function Source({
             <Plus />
             {found ? "New query" : "Reconnect"}
           </button>
-          {[...quick, organizing, removal]
-            .filter(Boolean)
-            .map(([label, Glyph, fn]) => (
-              <button
-                key={label}
-                className={label === removal[0] ? "danger" : undefined}
-                onClick={act(fn)}
-              >
-                <Glyph />
-                {label}
-              </button>
-            ))}
+          {actions.map(([label, Glyph, fn]) => (
+            <button
+              key={label}
+              className={label === "Remove connection" ? "danger" : undefined}
+              onClick={act(fn)}
+            >
+              <Glyph />
+              {label}
+            </button>
+          ))}
         </ContextMenu>
       )}
     </div>

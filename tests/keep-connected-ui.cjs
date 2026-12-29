@@ -367,7 +367,7 @@ async function editWhileOpening() {
     .locator("button")
     .first()
     .click({ button: "right" });
-  await button("Edit connection").last().click();
+  await button("Edit connection").click();
   await page.getByLabel("Read only").uncheck();
   await page.getByLabel("Password", { exact: true }).fill("rotated");
   await button("Save").click();
@@ -408,12 +408,51 @@ async function refusedOnce() {
   await isOpen("Orders production");
 }
 
+// Pointing at a row swaps its dot for one button and moves nothing.
+async function rowActions() {
+  const source = row("Orders production");
+  const name = source.locator("button").first().locator("span > span");
+  const box = (part) => part.boundingBox();
+  await page.mouse.move(700, 700);
+  const [text, dot] = [await box(name), await box(source.locator(".dot"))];
+  await source.hover();
+  await page.waitForTimeout(200);
+  assert.deepEqual(await box(name), text);
+  const more = source.getByRole("button", { name: "Connection actions" });
+  const at = await box(more);
+  const middle = (b) => [b.x + b.width / 2, b.y + b.height / 2];
+  middle(at).forEach((v, i) => assert.ok(Math.abs(v - middle(dot)[i]) < 1.5));
+  await snap("row-hover");
+  await more.click();
+  const menu = page.locator("dialog.tab-actions");
+  await menu.getByRole("button", { name: "Edit connection" }).waitFor();
+  assert.ok((await box(menu)).y >= at.y + at.height);
+  await snap("row-menu");
+  await page.keyboard.press("Escape");
+  await menu.waitFor({ state: "detached" });
+  assert.equal(await more.evaluate((n) => n === document.activeElement), true);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await source.hover();
+  await snap("row-hover-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  // A narrow window shows the dot and the button side by side.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button("Show sidebar").click();
+  await more.waitFor();
+  const [side, status] = [await box(more), await box(source.locator(".dot"))];
+  assert.ok(side.x >= status.x + status.width);
+  await snap("row-narrow");
+  await button("Hide sidebar").click();
+  await page.setViewportSize({ width: 1280, height: 800 });
+}
+
 async function staysClosed() {
   // Disconnect means it, until the connection is opened again.
   await row("Orders production").hover();
   await row("Orders production")
-    .getByRole("button", { name: "Disconnect" })
+    .getByRole("button", { name: "Connection actions" })
     .click();
+  await button("Disconnect").click();
   await dialog().getByRole("button", { name: "Disconnect" }).click();
   await row("Orders production").getByText("Disconnected").waitFor();
   const before = opens("Orders production");
@@ -440,7 +479,7 @@ async function staysClosed() {
     .locator("button")
     .first()
     .click({ button: "right" });
-  await button("Remove connection").last().click();
+  await button("Remove connection").click();
   await dialog().getByRole("button", { name: "Remove" }).click();
   await row("Orders archive").waitFor({ state: "detached" });
   assert.equal(
@@ -476,6 +515,7 @@ async function main() {
     await editWhileOpening();
     await refusedOnce();
     console.log("Edits and refused passwords passed");
+    await rowActions();
     await staysClosed();
     console.log("Disconnect, the setting and removal passed");
     await damagedImport();

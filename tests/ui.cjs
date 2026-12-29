@@ -454,10 +454,21 @@ async function main() {
     assert.equal(await page.locator("tbody tr").count(), 1);
     await btn("notes").click();
     await page.getByText("saved", { exact: true }).waitFor();
+    const act = async (name, item) => {
+      const source = page.locator(".source", {
+        has: page.getByRole("button", { name, exact: true }),
+      });
+      await source.hover();
+      await source.getByRole("button", { name: "Connection actions" }).click();
+      await page
+        .locator("dialog.tab-actions")
+        .getByRole("button", { name: item, exact: true })
+        .click();
+    };
     const beforeDuplicate = operations.length;
-    await btn("Duplicate connection").click();
+    await act("Scratch", "Duplicate connection");
     await btn("Scratch copy").waitFor();
-    await btn("Edit connection").click();
+    await act("Scratch copy", "Edit connection");
     await page.getByLabel("Connection name").fill("Local copy");
     await snap("edit-profile");
     await page.setViewportSize({ width: 390, height: 844 });
@@ -466,7 +477,7 @@ async function main() {
     await btn("Save").click();
     await btn("Local copy").waitFor();
     assert.equal(operations.length, beforeDuplicate);
-    await btn("Remove connection").click();
+    await act("Local copy", "Remove connection");
     await btn("Remove").click();
     await btn("Local copy").waitFor({ state: "detached" });
     await page.locator('.tabs [aria-label="New query"]').click();
@@ -487,7 +498,7 @@ async function main() {
     assert.equal(await editor.innerText(), "select 123 as retired_fixture");
     await btn("notes").click();
     await page.getByText("saved", { exact: true }).waitFor();
-    await btn("Disconnect").click();
+    await act("Scratch", "Disconnect");
     await page
       .locator("dialog")
       .getByText("Disconnect", { exact: true })
@@ -683,7 +694,9 @@ async function main() {
     await btn("Show sidebar").click();
     await snap("mobile-sidebar");
     assert.equal(
-      await btn("Disconnect").evaluate((el) => getComputedStyle(el).opacity),
+      await btn("Connection actions")
+        .first()
+        .evaluate((el) => getComputedStyle(el).opacity),
       "1",
     );
     await btn("New connection").click();
