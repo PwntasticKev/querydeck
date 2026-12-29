@@ -9,11 +9,13 @@ import {
 } from "lucide-react";
 import { ContextMenu, menuPosition } from "./ContextMenu";
 import { imageTypes } from "./projectImage";
+import { useRailDrag } from "./railDrag";
 import { projectImage, projectInitials, projectIsLive } from "./projects.mjs";
 
 // Arrow keys move between rail buttons, like a toolbar.
 function moveFocus(e) {
-  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+  if (e.shiftKey || !["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key))
+    return;
   e.preventDefault();
   const items = Array.from(e.currentTarget.querySelectorAll("button"));
   const i = items.indexOf(document.activeElement);
@@ -38,6 +40,8 @@ function Tile({
   setImage,
   removeImage,
   over,
+  drag,
+  nudge,
 }) {
   const picker = useRef(null);
   const [menu, setMenu] = useState(null);
@@ -50,11 +54,19 @@ function Tile({
       <button
         className={"rail-tile" + (over ? " drop-target" : "")}
         data-drop-project={name}
+        data-project={name}
+        aria-keyshortcuts="Shift+ArrowUp Shift+ArrowDown"
         aria-pressed={selected}
         aria-label={name}
         aria-description={live ? "Has an open connection" : undefined}
         title={name}
-        onClick={() => select(name)}
+        onPointerDown={(e) => drag.start(e, name)}
+        onKeyDown={(e) => {
+          if (!e.shiftKey || !["ArrowUp", "ArrowDown"].includes(e.key)) return;
+          e.preventDefault();
+          nudge(name, e.key === "ArrowUp" ? -1 : 1);
+        }}
+        onClick={(e) => !drag.dragged(e) && select(name)}
         onContextMenu={(e) => setMenu(menuPosition(e))}
       >
         {image ? (
@@ -114,9 +126,18 @@ export const ProjectRail = memo(function ProjectRail({
   remove,
   setImage,
   removeImage,
+  reorder,
   drag,
 }) {
   const over = drag?.target?.key;
+  const tiles = useRailDrag(reorder);
+  // One place up or down. Focus stays on the tile, as React only moves it.
+  function nudge(name, by) {
+    const from = projects.indexOf(name);
+    const to = from + by;
+    if (to < 0 || to >= projects.length) return;
+    reorder(name, projects[by < 0 ? to : to + 1] ?? "");
+  }
   return (
     <div
       className="project-rail"
@@ -142,6 +163,8 @@ export const ProjectRail = memo(function ProjectRail({
           live={projectIsLive(profiles, name)}
           selected={selected === name}
           over={over === "project:" + name}
+          drag={tiles}
+          nudge={nudge}
           {...{ select, rename, remove, setImage, removeImage }}
         />
       ))}

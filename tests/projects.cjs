@@ -124,7 +124,13 @@ test("filtering, live dots, labels and initials", async () => {
 });
 
 test("dragging moves a connection into a project at the drop position", async () => {
-  const { moveProfile } = await load();
+  const { moveProfile, moveProject } = await load();
+  const names = ["A", "B", "C"];
+  assert.deepEqual(moveProject(names, "C", "A"), ["C", "A", "B"]);
+  assert.deepEqual(moveProject(names, "A"), ["B", "C", "A"]);
+  assert.deepEqual(moveProject(names, "A", "C"), ["B", "A", "C"]);
+  assert.deepEqual(moveProject(names, "B", "B"), names);
+  assert.throws(() => moveProject(names, "D"), /no longer exists/);
   const ids = (l) => l.map((p) => p.id);
   // Onto a project: after that project's last connection.
   const joined = moveProfile(list, "db-3", { project: "Fleetworks" });

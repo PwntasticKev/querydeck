@@ -88,6 +88,18 @@ aside .sidebar-main .sources {
   height: 100%;
   border-radius: inherit;
 }
+.project-rail[data-reordering] .rail-tile {
+  cursor: grabbing;
+}
+.project-rail[data-reordering] [data-project] {
+  transform: translateY(var(--rail-shift, 0px));
+  transition: transform 130ms ease-out;
+}
+.project-rail[data-reordering] [data-lifted] {
+  z-index: 1;
+  transition: none;
+  box-shadow: 0 4px 14px var(--shade);
+}
 .rail-tile .dot {
   position: absolute;
   right: -2px;

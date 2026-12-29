@@ -1157,6 +1157,7 @@ function App({ demo, first, session, notice }) {
     setProjectImage: (name, file) =>
       projectState.setImage(name, file).catch((e) => error(e.message)),
     removeProjectImage: (name) => projectState.removeImage(name),
+    reorderProject: (name, before) => projectState.reorder(name, before),
     removeProject: (name) =>
       modal({
         message:

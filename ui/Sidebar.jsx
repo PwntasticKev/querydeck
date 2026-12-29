@@ -436,6 +436,7 @@ export const Sidebar = memo(function Sidebar({
   removeProject,
   setProjectImage,
   removeProjectImage,
+  reorderProject,
   moveConnection,
   profile,
   activeDb,
@@ -554,6 +555,7 @@ export const Sidebar = memo(function Sidebar({
           remove={removeProject}
           setImage={setProjectImage}
           removeImage={removeProjectImage}
+          reorder={reorderProject}
           drag={dragging.drag}
         />
         <div className="sidebar-main">

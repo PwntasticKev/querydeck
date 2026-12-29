@@ -6,6 +6,7 @@ import {
   cleanImages,
   cleanProject,
   moveProfile,
+  moveProject,
   organizeProfile,
   projectList,
   removeProject,
@@ -55,6 +56,10 @@ export function useProjects(profiles, update) {
     // A dragged connection. Its target project already exists in the rail.
     move(id, { project, before }) {
       update(moveProfile(profiles, id, { project, before }));
+    },
+    // A tile dragged in the rail. Groups in the list follow the same order.
+    reorder(name, before) {
+      store(moveProject(projects, name, before));
     },
     rename(from, name) {
       const next = renameProject(projects, profiles, from, name);

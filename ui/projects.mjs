@@ -79,6 +79,16 @@ export function renameProject(names, profiles, from, value) {
   };
 }
 
+// Puts a project just before another one, or last when `before` is empty.
+export function moveProject(names, name, before = "") {
+  if (!names.includes(name)) throw new Error("This project no longer exists.");
+  if (name === before) return names;
+  const others = names.filter((n) => n !== name);
+  const target = others.indexOf(before);
+  const at = target < 0 ? others.length : target;
+  return [...others.slice(0, at), name, ...others.slice(at)];
+}
+
 // Removing a project keeps its connections; they just lose the project.
 export function removeProject(names, profiles, name) {
   return {
