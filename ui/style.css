@@ -322,33 +322,6 @@ nav {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* Pinned above the table list so a new tab is one click away at any scroll. */
-.newsql {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  width: 100%;
-  height: 34px;
-  margin-bottom: 8px;
-  padding: 0 10px;
-  justify-content: flex-start;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--base);
-  color: var(--text);
-  font-weight: 500;
-  /* A panel-coloured ring hides tables scrolling under the sticky button. */
-  box-shadow: 0 0 0 6px var(--panel);
-}
-.newsql:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--blue) 45%, var(--line));
-  background: var(--tint);
-}
-.newsql kbd {
-  margin-left: auto;
-  color: var(--muted);
-  font-size: 11px;
-}
 /* An opaque active line would paint over the selection layer; drop it while
    text is selected so Select All visibly highlights every line. */
 .code .cm-editor:has(.cm-selectionBackground) .cm-activeLine {

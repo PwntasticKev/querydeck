@@ -143,6 +143,7 @@ function ServerFields({ provider, initial, rds, tunnel, ...picker }) {
   const [tls, setTls] = useState(initial?.tls ?? true);
   const required = rds || !local(host);
   const amazon = amazonRds(host);
+  const saved = initial?.savedLogin === true;
   return (
     <>
       <div className="host-row">
@@ -194,8 +195,16 @@ function ServerFields({ provider, initial, rds, tunnel, ...picker }) {
           type="password"
           name="password"
           autoComplete="off"
-          placeholder="Not saved with the profile"
+          placeholder={saved ? "Saved" : ""}
         />
+      </label>
+      <label className="tls">
+        <input
+          type="checkbox"
+          name="remember"
+          defaultChecked={initial?.savedLogin !== false}
+        />
+        Save password in {windows ? "Credential Manager" : "Keychain"}
       </label>
       {required ? (
         <div className="tls-note">
@@ -233,6 +242,7 @@ function ServerFields({ provider, initial, rds, tunnel, ...picker }) {
       )}
       <SshFields
         initial={initial?.ssh}
+        saved={saved}
         {...tunnel}
         amazon={amazon}
         mysqlTls={provider.engine === "MySQL" && (required || tls)}
@@ -302,8 +312,7 @@ function Details({ provider, initial, rds, setRds, picker, tunnel }) {
 }
 
 // With onSave the dialog edits a saved, disconnected profile: it validates
-// the details and stores them without opening a session or keeping the
-// password, which is used only by Test connection.
+// the details and stores them without opening a session.
 function ConnectDialog({
   initial,
   failure = "",
@@ -345,14 +354,19 @@ function ConnectDialog({
     const fields = new FormData(form.current);
     clear();
     wait(action);
+    const remember = fields.has("remember");
+    // Rust fills in a password left blank here, if one is saved.
+    if (initial?.savedLogin) fields.set("savedLogin", "1");
     let config;
     try {
       const current = target(fields.get("sshHost"), fields.get("sshPort"));
       fields.set("sshHostKey", hostKey.target === current ? hostKey.key : "");
       config = connection(fields, provider, initial?.id, rds);
-      if (action === "test") report(await testConnection(call, config));
-      else if (action === "save") await onSave(config.profile);
-      else await onConnect(config.profile, config.url, config.secret);
+      if (action === "test") {
+        const login = initial?.savedLogin ? { id: initial.id } : undefined;
+        report(await testConnection(call, config, login));
+      } else if (action === "save") await onSave(config, remember);
+      else await onConnect(config.profile, config.url, config.secret, remember);
     } catch (e) {
       const ssh = config?.profile.ssh;
       if (action !== "save" && ssh && unknownHostKey(e)) {
@@ -437,10 +451,10 @@ function ConnectDialog({
             />
           </div>
         </fieldset>
-        {editing && (
+        {editing && initial.savedLogin && (
           <p className="edit-note">
             <Info size={15} aria-hidden="true" />
-            Changes are saved without connecting. Passwords are never saved.
+            Leave the password blank to keep the saved one.
           </p>
         )}
         {trust && (

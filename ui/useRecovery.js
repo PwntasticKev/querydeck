@@ -3,7 +3,7 @@ import { losses } from "./ipc";
 import { markLost } from "./safety.mjs";
 
 // Marks a connection whose session ended. Tabs, drafts and results are left
-// alone, and nothing reconnects by itself.
+// alone. useKeepConnected brings the session back.
 export function useRecovery(setProfiles) {
   useEffect(() => {
     function lost({ detail }) {

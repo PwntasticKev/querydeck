@@ -30,12 +30,34 @@
 .schema-list button small {
   margin: 0;
 }
+/* The schema or database being browsed, on the first heading of the list. */
 .switch-schema {
-  width: calc(100% - 19px);
-  margin-left: 19px;
-  justify-content: flex-start;
-  gap: 7px;
-  padding: 6px 0;
+  margin-left: auto;
+  min-width: 0;
+  max-width: 60%;
+  gap: 4px;
+  padding: 3px 6px;
   color: var(--sub);
-  font-size: 12px;
+  font-size: 11px;
+}
+.switch-schema span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.switch-schema svg {
+  flex: none;
+  color: var(--muted);
+}
+.group-line {
+  display: flex;
+  align-items: center;
+}
+.group-line .group {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+.group-line .switch-schema {
+  order: 1;
 }

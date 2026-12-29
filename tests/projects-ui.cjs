@@ -85,9 +85,7 @@ function helpers(page) {
   const group = (name) =>
     page.locator('.project-group[data-project="' + name + '"]');
   const names = (name) =>
-    group(name)
-      .locator(".source .profile-name > span, .source .connection-text > span")
-      .allInnerTexts();
+    group(name).locator(".source .source-name").allInnerTexts();
   const stored = () =>
     page.evaluate(() =>
       Object.fromEntries(
@@ -236,6 +234,31 @@ async function images(page) {
   await choose("Add image…", "ui/QueryDeck.png");
   const first = await shown("Fleetworks");
   await snap("project-image");
+  // Gray and faded until it is pointed at or opened. The status dot is never dimmed.
+  const gray = async (want) => {
+    const img = await tile("Fleetworks").locator("img").elementHandle();
+    await page.waitForFunction(
+      ([el, want]) => {
+        const { filter, opacity } = getComputedStyle(el);
+        return filter + " " + opacity === want;
+      },
+      [img, want ? "grayscale(1) 0.45" : "none 1"],
+    );
+  };
+  const rest = () => page.mouse.move(700, 400);
+  await tile("All connections").click();
+  await rest();
+  await gray(true);
+  await tile("Fleetworks").hover();
+  await gray(false);
+  await tile("Fleetworks").click();
+  await rest();
+  await tile("Fleetworks").evaluate((el) => el.blur());
+  await gray(false);
+  await tile("Haul360").click();
+  await rest();
+  await gray(true);
+  await tile("All connections").click();
   await choose("Change image…", {
     name: "logo.svg",
     mimeType: "image/svg+xml",
@@ -270,9 +293,82 @@ async function images(page) {
   console.log("Project images passed");
 }
 
+// Tiles in the rail are dragged, or moved with Shift and the arrow keys. The
+// order is kept, and the groups in the list follow it.
+async function reorder(page) {
+  const { snap } = helpers(page);
+  const tiles = page.locator(".rail-tile[data-project]");
+  const order = () =>
+    tiles.evaluateAll((all) => all.map((n) => n.dataset.project));
+  const pressed = page.locator('.rail-tile[aria-pressed="true"]');
+  const picked = await pressed.getAttribute("aria-label");
+  const first = await order();
+  assert.ok(first.length >= 3);
+  const centre = async (i) => {
+    const b = await tiles.nth(i).boundingBox();
+    return [b.x + b.width / 2, b.y + b.height / 2];
+  };
+  async function drag(from, to, before = async () => {}) {
+    const [end] = [await centre(to)];
+    await page.mouse.move(...(await centre(from)));
+    await page.mouse.down();
+    await page.mouse.move(end[0] + 30, end[1], { steps: 12 });
+    await page.waitForTimeout(200);
+    await before();
+    await page.mouse.up();
+  }
+  const last = first.length - 1;
+  await drag(0, last, () => snap("rail-dragging"));
+  const moved = [...first.slice(1), first[0]];
+  assert.deepEqual(await order(), moved);
+  // The drag did not also select the project.
+  assert.equal(await pressed.getAttribute("aria-label"), picked);
+  await page.reload();
+  await tiles.first().waitFor();
+  assert.deepEqual(await order(), moved);
+
+  await drag(last, 0, () => page.keyboard.press("Escape"));
+  assert.deepEqual(await order(), moved);
+  await drag(last, 0);
+  assert.deepEqual(await order(), first);
+
+  await tiles.first().focus();
+  await page.keyboard.press("Shift+ArrowUp");
+  assert.deepEqual(await order(), first);
+  await page.keyboard.press("Shift+ArrowDown");
+  assert.deepEqual(await order(), [first[1], first[0], ...first.slice(2)]);
+  const focused = () =>
+    page.evaluate(() => document.activeElement.dataset.project);
+  assert.equal(await focused(), first[0]);
+  await page.keyboard.press("Shift+ArrowUp");
+  assert.deepEqual(await order(), first);
+  assert.equal(await focused(), first[0]);
+  // A plain click still selects.
+  await tiles.nth(1).click();
+  assert.equal(await pressed.getAttribute("aria-label"), first[1]);
+  await page.locator('.rail-tile[aria-label="All connections"]').click();
+  const groups = await page
+    .locator(".sources [data-drop-project]")
+    .evaluateAll((all) => all.map((n) => n.dataset.dropProject));
+  assert.deepEqual([...new Set(groups.filter(Boolean))], first);
+  console.log("Reordering projects passed");
+}
+
 async function gallery(page, suffix) {
   const { snap } = helpers(page);
   await snap("groups-" + suffix);
+  // The rail mid-drag, with the tile under the pointer.
+  const box = await page
+    .locator(".rail-tile[data-project]")
+    .first()
+    .boundingBox();
+  await page.mouse.move(box.x + 16, box.y + 16);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 16, box.y + 44, { steps: 6 });
+  await page.waitForTimeout(200);
+  await snap("rail-dragging-" + suffix);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
 }
 
 async function main() {
@@ -286,6 +382,7 @@ async function main() {
     });
     await journey(light.page);
     await images(light.page);
+    await reorder(light.page);
     assert.deepEqual(light.errors, []);
     await light.page.close();
     for (const [suffix, options] of [

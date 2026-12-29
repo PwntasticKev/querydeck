@@ -1,0 +1,146 @@
+/* Saved connections in the sidebar: one line each in a list, or bubbles when
+   a single project is open. Semantic tokens only. */
+.sources .source > button:first-child {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  gap: 8px;
+  font-weight: 400;
+  color: var(--text);
+}
+.sources .source.working > button:first-child {
+  font-weight: 500;
+}
+.source-name {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.source small {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--sub);
+}
+.source button:first-child svg.lucide-lock-keyhole {
+  flex: none;
+  color: var(--sub);
+}
+.source .dot.asks {
+  background: var(--gold);
+}
+.source.menu-open {
+  background: var(--hover);
+}
+.source.working:is(:hover, :focus-within, .menu-open) {
+  background: var(--tint);
+}
+/* The row paints the highlight, so the button inside must not cover it. */
+.sources .source > button:first-child:hover:not(:disabled) {
+  background: none;
+}
+.source.menu-open .icon {
+  opacity: 1;
+}
+.source .profile-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+/* The project's connections in one line. It needs no rule below it. */
+aside .sources.bubbles {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 0;
+  border-bottom: 0;
+}
+.source.bubble {
+  max-width: 100%;
+  padding: 0;
+  border-radius: 13px;
+}
+.sources .source.bubble > button:first-child {
+  height: 26px;
+  padding: 0 10px;
+  gap: 6px;
+  border-radius: inherit;
+  font-size: 12px;
+  color: var(--sub);
+}
+.sources .source.bubble.working > button:first-child {
+  color: var(--text);
+}
+.source.bubble .env {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.source.bubble.drop-before {
+  box-shadow: -2px 0 0 var(--blue);
+}
+.source.bubble.drop-after {
+  box-shadow: 2px 0 0 var(--blue);
+}
+
+/* Table search with New query beside it. */
+.find-line {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 2px;
+  padding-right: 6px;
+}
+.sidebar-main .find-line .search {
+  flex: 1;
+  min-width: 0;
+  margin-right: 2px;
+}
+.sidebar-main .find-line:not(:has(> .icon)) {
+  padding-right: 8px;
+}
+.sidebar-main nav {
+  padding-top: 6px;
+}
+
+/* The button takes the dot's place, centred on it, so pointing at a row never
+   moves or shortens its name. Touch screens show both. */
+@media (min-width: 741px) and (hover: hover) {
+  .source {
+    position: relative;
+  }
+  .source .profile-actions {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: 2.5px;
+  }
+  .source .profile-actions .icon {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    transition: opacity 110ms;
+  }
+  .source .dot {
+    transition: opacity 110ms;
+  }
+  .source:not(.bubble):is(:hover, :focus-within, .menu-open) .dot {
+    opacity: 0;
+  }
+  .sources.dragging .source .icon {
+    opacity: 0;
+  }
+  .sources.dragging .source .dot {
+    opacity: 1;
+  }
+}

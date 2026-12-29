@@ -16,15 +16,10 @@
 .env-tag.env-staging {
   color: var(--gold);
 }
-.env-tag.env-production {
+/* Red means something is wrong, so being on production is not red. The write
+   review is a warning, so there it is. */
+.review .env-tag.env-production {
   color: var(--bad);
-}
-.source small .read-only {
-  color: var(--text);
-}
-.source small .read-only svg {
-  margin-right: 3px;
-  vertical-align: -1px;
 }
 .connect .read-only-field {
   display: grid;
@@ -77,6 +72,9 @@
 .lost > div {
   flex: 1 1 260px;
   min-width: 0;
+}
+.lost.back > svg {
+  color: var(--green);
 }
 .lost strong {
   font-weight: 600;

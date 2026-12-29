@@ -1,7 +1,7 @@
 // SSH tunnel settings for server profiles. Profiles keep only what is needed
 // to reconnect: the SSH host, port, user, sign-in method, key file path and
 // the host key the user confirmed. Passwords and passphrases are returned
-// separately so they can never reach storage.
+// separately so they can never reach the page's storage.
 import { absolutePath } from "./paths.mjs";
 
 export const AUTH_METHODS = ["password", "key", "agent"];
@@ -44,8 +44,8 @@ export function sshFields(fields, onWindows) {
   if (!validUser(user)) throw new Error("Enter the SSH user.");
   if (!AUTH_METHODS.includes(auth))
     throw new Error("Choose how to sign in to the SSH server.");
-  if (auth === "password" && !secret)
-    throw new Error("Enter the SSH password. It is not saved.");
+  if (auth === "password" && !secret && !fields.has("savedLogin"))
+    throw new Error("Enter the SSH password.");
   if (auth === "key" && !absolutePath(keyPath, onWindows))
     throw new Error("Choose the SSH private key file using its absolute path.");
   if (!validHostKey(hostKey))

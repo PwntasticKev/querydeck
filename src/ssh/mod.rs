@@ -31,8 +31,9 @@ pub enum Auth {
 }
 
 /// What the interface sends with Open, Test and SshHostKey. Only `secret` is
-/// sensitive. It is never stored, logged or echoed back.
-#[derive(Deserialize)]
+/// sensitive. It is never logged or echoed back, and is stored only in the
+/// system's password store when the user chose to save it.
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Request {
     pub host: String,
@@ -97,6 +98,27 @@ fn valid_user(user: &str) -> bool {
 }
 
 impl Request {
+    /// Where this signs in, to tell which saved login belongs to it.
+    pub(crate) fn address(&self) -> String {
+        let host = self.host.trim().to_ascii_lowercase();
+        format!("{}@{host}:{} {:?}", self.user.trim(), self.port, self.auth)
+    }
+
+    pub(crate) fn secret(&self) -> &str {
+        self.secret.as_deref().unwrap_or_default()
+    }
+
+    /// Uses a saved secret when none was entered.
+    pub(crate) fn or_secret(self, saved: &str) -> Self {
+        if !self.secret().is_empty() || saved.is_empty() || self.auth == Auth::Agent {
+            return self;
+        }
+        Self {
+            secret: Some(saved.to_owned()),
+            ..self
+        }
+    }
+
     pub fn validate(self) -> Result<Config, String> {
         let Request {
             host,
@@ -125,7 +147,7 @@ impl Request {
             .filter(|p| !p.is_empty());
         match auth {
             Auth::Password if secret.is_none() => {
-                return Err("Enter the SSH password. It is not saved.".into());
+                return Err("Enter the SSH password.".into());
             }
             Auth::Key => {
                 let Some(path) = key_path.as_deref() else {

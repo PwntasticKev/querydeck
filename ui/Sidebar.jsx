@@ -23,39 +23,35 @@ import {
   Eye,
   Moon,
   Sun,
-  RefreshCw,
   X,
   History,
   Info,
   Columns3,
   KeyRound,
-  Unplug,
-  Trash2,
-  Pencil,
   Copy,
   ChevronsUpDown,
-  FolderInput,
-  LockKeyhole,
+  Ellipsis,
 } from "lucide-react";
 import { Icon, titleBarPress } from "./shared";
-import { Mark, EngineLogo } from "./Brand";
+import { Mark } from "./Brand";
 import { RelationMenu } from "./RelationMenu";
 import { address, locationFor } from "./navigation.mjs";
 import { call, save, saved } from "./ipc";
 import { SideDivider } from "./SideDivider";
 import { filterRelations, relationKinds, matchParts } from "./schema.mjs";
-import { canEdit } from "./profiles.mjs";
 import { sqlName } from "./copyFormats.mjs";
 import { SQL_NAME } from "./EditorMenu";
 import { canSwitch, schemaWord } from "./schemaSwitch.mjs";
-import { environmentLabel, inProject } from "./projects.mjs";
+import { bubbleLabels, environmentLabel, inProject } from "./projects.mjs";
 import { connectionLabel, writeLock } from "./safety.mjs";
 import { ProjectRail } from "./ProjectRail";
 import { ConnectionGroups } from "./ConnectionList";
+import { ConnectionActions, Source } from "./Source";
 import { useConnectionDrag } from "./connectionDrag";
 import "./projectRail.css";
 import "./connectionGroups.css";
 import "./profiles.css";
+import "./sources.css";
 // Reuse the static glyphs when the same relations survive a catalog refresh.
 const tableIcon = <Table2 size={15} />;
 const viewIcon = <Eye size={15} />;
@@ -181,133 +177,6 @@ const Relation = memo(function Relation({
     </>
   );
 });
-// Row classes, including where a dragged connection would land.
-function sourceClass(id, current, drag) {
-  const names = ["source"];
-  if (current) names.push("working");
-  if (drag?.id === id) names.push("dragged");
-  if (drag?.target?.row === id)
-    names.push(drag.target.after ? "drop-after" : "drop-before");
-  return names.join(" ");
-}
-function Source({
-  profile: p,
-  current,
-  connecting,
-  choose,
-  refresh,
-  disconnect,
-  remove,
-  edit,
-  duplicate,
-  organize,
-  open,
-  dragging,
-}) {
-  const [menu, setMenu] = useState(null);
-  const env = environmentLabel(p.environment);
-  const found = p.tables;
-  const pending = connecting === p.id;
-  const quick = [
-    found && ["Refresh schema", RefreshCw, () => refresh(p.id)],
-    canEdit(p) && ["Edit connection", Pencil, () => edit(p)],
-    p.id !== "sample" && ["Duplicate connection", Copy, () => duplicate(p)],
-    p.id !== "sample" &&
-      (found || p.retired) && ["Disconnect", Unplug, () => disconnect(p)],
-  ].filter(Boolean);
-  const removal = ["Remove connection", Trash2, () => remove(p)];
-  // Organizing lives only in the menu; the hover row stays short.
-  const organizing = p.id !== "sample" && [
-    "Project and environment",
-    FolderInput,
-    () => organize(p),
-  ];
-  // Live rows keep removal in the menu so the hover icons stay compact.
-  const icons = found || p.retired ? quick : [...quick, removal];
-  const act = (fn) => () => {
-    setMenu(null);
-    fn();
-  };
-  return (
-    <div
-      className={sourceClass(p.id, current, dragging?.drag)}
-      data-id={p.id}
-      data-project={p.project ?? ""}
-    >
-      <button
-        onPointerDown={(e) => dragging?.start(e, p.id)}
-        onClickCapture={dragging?.guard}
-        onContextMenu={(e) => setMenu(menuPosition(e))}
-        aria-haspopup="dialog"
-        aria-current={current ? "true" : undefined}
-        aria-label={p.name}
-        title={[
-          p.name,
-          p.readOnly && "Read only",
-          env,
-          p.project,
-          address(p),
-          p.scope,
-        ]
-          .filter(Boolean)
-          .join(" · ")}
-        aria-description={found ? "Resume workspace" : "Connect"}
-        aria-busy={pending || undefined}
-        onClick={() => choose(p)}
-      >
-        <EngineLogo name={p.provider ?? p.engine} size={19} />
-        <span className={current ? "connection-text" : "profile-name"}>
-          <span>{p.name}</span>
-          <small>
-            {p.readOnly && (
-              <em className="env read-only">
-                <LockKeyhole size={11} aria-hidden="true" />
-                Read only
-              </em>
-            )}
-            {p.readOnly && " · "}
-            {env && <em className={"env env-" + p.environment}>{env}</em>}
-            {env && " · "}
-            {found
-              ? locationFor(p)
-              : pending
-                ? "Connecting…"
-                : p.lost
-                  ? "Connection lost"
-                  : "Disconnected"}
-          </small>
-        </span>
-        <i className={found ? "dot" : "dot off"} />
-      </button>
-      <div className="profile-actions">
-        {icons.map(([label, glyph, fn]) => (
-          <Icon key={label} {...{ label, glyph }} onClick={fn} />
-        ))}
-      </div>
-      {menu && (
-        <ContextMenu target={menu} name={p.name} close={() => setMenu(null)}>
-          <small>{p.name}</small>
-          <button onClick={act(() => (found ? open(p.id) : choose(p)))}>
-            <Plus />
-            {found ? "New query" : "Reconnect"}
-          </button>
-          {[...quick, organizing, removal]
-            .filter(Boolean)
-            .map(([label, Glyph, fn]) => (
-              <button
-                key={label}
-                className={label === removal[0] ? "danger" : undefined}
-                onClick={act(fn)}
-              >
-                <Glyph />
-                {label}
-              </button>
-            ))}
-        </ContextMenu>
-      )}
-    </div>
-  );
-}
 const Tree = memo(function Tree({
   profile: p,
   pins,
@@ -323,30 +192,22 @@ const Tree = memo(function Tree({
   const found = filterRelations(p.tables, filter);
   const items = found && found.count > 0 ? found : null;
   const empty = found && found.count === 0;
-  const { keys } = React.useContext(Preferences);
+  // Sits on the first heading, so it takes no line of its own.
+  const switcher = canSwitch(p) && (
+    <button
+      className="switch-schema"
+      aria-label={"Switch " + schemaWord(p.engine)}
+      title={"Switch " + schemaWord(p.engine) + " · " + locationFor(p)}
+      onClick={() => switchSchema(p)}
+    >
+      <span>{locationFor(p)}</span>
+      <ChevronsUpDown size={12} />
+    </button>
+  );
+  const top = items && relationKinds.find((kind) => items[kind].length);
   return (
     <div className="tree">
-      {found && (
-        <button
-          className="newsql"
-          title={"Open a new SQL tab on " + p.name}
-          onClick={() => open(p.id)}
-        >
-          <SquareTerminal size={16} />
-          New query
-          {keys.openTab && <kbd>{shortcut(keys.openTab)}</kbd>}
-        </button>
-      )}
-      {canSwitch(p) && (
-        <button
-          className="switch-schema"
-          title={"Choose the " + schemaWord(p.engine) + " for this session"}
-          onClick={() => switchSchema(p)}
-        >
-          <ChevronsUpDown size={13} />
-          Switch {schemaWord(p.engine)}
-        </button>
-      )}
+      {!items && switcher}
       {items &&
         relationKinds.map((kind) => {
           const rows = pins.size
@@ -359,22 +220,25 @@ const Tree = memo(function Tree({
           const show = filter || !hidden[kind];
           return (
             <React.Fragment key={kind}>
-              <button
-                className="group"
-                aria-expanded={!!show}
-                onClick={() =>
-                  hide((prev) => ({ ...prev, [kind]: !prev[kind] }))
-                }
-              >
-                <ChevronRight size={13} className={show ? "down" : ""} />
-                {kind === "table" ? (
-                  <TableProperties size={16} />
-                ) : (
-                  <PanelsTopLeft size={16} />
-                )}
-                {kind === "table" ? "Tables" : "Views"}
-                <small>{rows.length}</small>
-              </button>
+              <div className="group-line">
+                <button
+                  className="group"
+                  aria-expanded={!!show}
+                  onClick={() =>
+                    hide((prev) => ({ ...prev, [kind]: !prev[kind] }))
+                  }
+                >
+                  <ChevronRight size={13} className={show ? "down" : ""} />
+                  {kind === "table" ? (
+                    <TableProperties size={16} />
+                  ) : (
+                    <PanelsTopLeft size={16} />
+                  )}
+                  {kind === "table" ? "Tables" : "Views"}
+                  <small>{rows.length}</small>
+                </button>
+                {kind === top && switcher}
+              </div>
               {show &&
                 rows.map(({ name }) => (
                   <Relation
@@ -437,6 +301,7 @@ export const Sidebar = memo(function Sidebar({
   removeProject,
   setProjectImage,
   removeProjectImage,
+  reorderProject,
   moveConnection,
   profile,
   activeDb,
@@ -505,12 +370,18 @@ export const Sidebar = memo(function Sidebar({
   );
   // All connections shows project groups once there is a project to show.
   const grouped = !needle && !selected && projects.length > 0;
+  // One project's connections are few and share its name, so they fit in a
+  // line of bubbles.
+  const labels = !needle && selected ? bubbleLabels(matches) : null;
+  const current = labels && matches.find((p) => p.id === activeDb);
+  const { keys } = React.useContext(Preferences);
   const row = (p) => (
     <Source
       key={p.id}
       {...rest}
       profile={p}
       dragging={dragging}
+      bubble={labels?.get(p.id)}
       current={activeDb === p.id}
       choose={(p) => {
         searchFor(null);
@@ -555,6 +426,7 @@ export const Sidebar = memo(function Sidebar({
           remove={removeProject}
           setImage={setProjectImage}
           removeImage={removeProjectImage}
+          reorder={reorderProject}
           drag={dragging.drag}
         />
         <div className="sidebar-main">
@@ -562,7 +434,10 @@ export const Sidebar = memo(function Sidebar({
             <Database size={16} />
             <span className="sidebar-heading">{selected || "Connections"}</span>
             <div className="spacer" />
-            {(profiles.length > 1 || search !== null) && (
+            {current && (
+              <ConnectionActions {...rest} profile={current} choose={choose} />
+            )}
+            {((!selected && profiles.length > 1) || search !== null) && (
               <Icon
                 glyph={search === null ? Search : X}
                 label={
@@ -600,7 +475,11 @@ export const Sidebar = memo(function Sidebar({
             </label>
           )}
           <div
-            className={"sources" + (dragging.drag ? " dragging" : "")}
+            className={
+              "sources" +
+              (labels && matches.length ? " bubbles" : "") +
+              (dragging.drag ? " dragging" : "")
+            }
             ref={sources}
           >
             {grouped ? (
@@ -651,18 +530,34 @@ export const Sidebar = memo(function Sidebar({
           {(search !== null || hidden) && (
             <div className="search-scope">Browsing {profile.name}</div>
           )}
-          <label className="search">
-            <Search size={15} />
-            <input
-              aria-label="Find tables"
-              placeholder="Find tables…"
-              title={"Find tables" + hint("findTable")}
-              onKeyDown={searchKey}
-              value={filter}
-              onChange={(e) => set(e.target.value)}
-            />
-            {filter && <Icon glyph={X} label="Clear" onClick={() => set("")} />}
-          </label>
+          <div className="find-line">
+            <label className="search">
+              <Search size={15} />
+              <input
+                aria-label="Find tables"
+                placeholder="Find tables…"
+                title={"Find tables" + hint("findTable")}
+                onKeyDown={searchKey}
+                value={filter}
+                onChange={(e) => set(e.target.value)}
+              />
+              {filter && (
+                <Icon glyph={X} label="Clear" onClick={() => set("")} />
+              )}
+            </label>
+            {profile.tables && (
+              <Icon
+                glyph={SquareTerminal}
+                label="New query"
+                title={
+                  "New query on " +
+                  profile.name +
+                  (keys.openTab ? " · " + shortcut(keys.openTab) : "")
+                }
+                onClick={() => rest.open(profile.id)}
+              />
+            )}
+          </div>
           <nav
             ref={nav}
             onKeyDown={(e) => {

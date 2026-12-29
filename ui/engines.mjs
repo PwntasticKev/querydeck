@@ -44,8 +44,8 @@ function serverUrl({ engine, host, port, user, database, tls }, password) {
 
 export { windows };
 
-// Reopens a saved profile without the dialog. Passwords are never stored, so
-// this works only for connections that need none; failures open the dialog.
+// The address of a saved profile, without a password. Rust adds the saved
+// one, so it never passes through the page.
 export function savedUrl(profile) {
   if (profile.engine === "SQLite") return profile.path;
   return serverUrl(profile, "");
@@ -109,7 +109,7 @@ export function connection(fields, provider, id, rds, onWindows = windows) {
   };
 }
 
-export async function testConnection(call, { profile, url, secret }) {
+export async function testConnection(call, { profile, url, secret }, login) {
   const db =
     "test-" + Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
   try {
@@ -119,6 +119,7 @@ export async function testConnection(call, { profile, url, secret }) {
       ca: profile.ca,
       ssh: sshRequest(profile.ssh, secret),
       readOnly: !!profile.readOnly,
+      login,
     });
     if (typeof data?.version !== "string" || !Number.isFinite(ms))
       throw new Error("Test returned an unexpected response.");
@@ -146,6 +147,7 @@ function storedProfile(record) {
     rds,
     ssh,
     readOnly,
+    savedLogin,
   } = record;
   if (
     ![id, name].every((value) => typeof value === "string" && value.trim()) ||
@@ -195,6 +197,9 @@ function storedProfile(record) {
     ca: ca ?? "",
     rds: !!rds,
     ...(tunnel ? { ssh: tunnel } : {}),
+    // Whether the system's password store has a login, never the login. False
+    // means the user chose not to save it.
+    ...(typeof savedLogin === "boolean" ? { savedLogin } : {}),
   };
 }
 

@@ -46,7 +46,7 @@ exports.check = async ({
   operations,
 }) => {
   const dialog = page.locator("dialog");
-  const active = page.locator(".connection-text");
+  const active = page.locator(".switch-schema");
   for (const p of fixtures()) {
     await btn("New connection").click();
     await dialog.getByRole("button", { name: p.engine, exact: true }).click();

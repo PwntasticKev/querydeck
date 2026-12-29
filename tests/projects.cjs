@@ -124,7 +124,13 @@ test("filtering, live dots, labels and initials", async () => {
 });
 
 test("dragging moves a connection into a project at the drop position", async () => {
-  const { moveProfile } = await load();
+  const { moveProfile, moveProject } = await load();
+  const names = ["A", "B", "C"];
+  assert.deepEqual(moveProject(names, "C", "A"), ["C", "A", "B"]);
+  assert.deepEqual(moveProject(names, "A"), ["B", "C", "A"]);
+  assert.deepEqual(moveProject(names, "A", "C"), ["B", "A", "C"]);
+  assert.deepEqual(moveProject(names, "B", "B"), names);
+  assert.throws(() => moveProject(names, "D"), /no longer exists/);
   const ids = (l) => l.map((p) => p.id);
   // Onto a project: after that project's last connection.
   const joined = moveProfile(list, "db-3", { project: "Fleetworks" });
@@ -200,4 +206,43 @@ test("project images fit whole inside the square tile", async () => {
     height: 48,
   });
   assert.deepEqual(fitSquare(0, 0, 96), { x: 0, y: 0, width: 96, height: 96 });
+});
+
+test("a bubble says the environment, or the name when that is unclear", async () => {
+  const { bubbleLabels } = await load();
+  const labels = (...items) => [
+    ...bubbleLabels(
+      items.map(([name, environment], id) => ({ id, name, environment })),
+    ).values(),
+  ];
+  assert.deepEqual(
+    labels(["A", "production"], ["B", "development"], ["C", "local"], ["D"]),
+    ["Prod", "Dev", "Local", "D"],
+  );
+  assert.deepEqual(
+    labels(["East", "production"], ["West", "production"], ["QA", "staging"]),
+    ["East", "West", "Staging"],
+  );
+});
+
+test("picking a project shows its last used open connection, never production first", async () => {
+  const { projectConnection } = await load();
+  const at = (id, environment, tables = []) => ({
+    id,
+    environment,
+    tables,
+    project: "Orders",
+  });
+  const all = [
+    at("prod", "production"),
+    at("dev", "development"),
+    at("off", "local", null),
+  ];
+  const pick = (list, recent) => projectConnection(list, "Orders", recent)?.id;
+  assert.equal(pick(all, []), "dev");
+  assert.equal(pick(all, ["other", "prod", "dev"]), "prod");
+  assert.equal(pick(all, ["off", "dev"]), "dev");
+  assert.equal(pick([all[0]], []), "prod");
+  assert.equal(pick([all[2]], ["off"]), undefined);
+  assert.equal(projectConnection(all, "Else", []), undefined);
 });

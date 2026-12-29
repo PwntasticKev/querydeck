@@ -24,7 +24,12 @@ export function useTransactions({
 }) {
   function store(db, transaction) {
     setProfiles((list) =>
-      list.map((p) => (p.id === db && !p.lost ? { ...p, transaction } : p)),
+      list.map((p) => {
+        if (p.id !== db || p.lost) return p;
+        // `began` only stands in while the server cannot say.
+        const began = transaction === "unknown" ? p.began : undefined;
+        return { ...p, transaction, began };
+      }),
     );
   }
   async function track(db) {

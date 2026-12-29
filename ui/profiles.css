@@ -1,11 +1,4 @@
-/* Saved profile actions in the sidebar and the edit note in the
-   connection dialog. Semantic tokens only. */
-.source .profile-actions {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 1px;
-}
+/* The edit note in the connection dialog. Semantic tokens only. */
 .connect .edit-note {
   display: flex;
   align-items: flex-start;

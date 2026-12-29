@@ -40,16 +40,18 @@ function copyName(list, name) {
   return base + " " + n;
 }
 
-// Saved profiles can be edited only while disconnected, so an open session
-// never runs against details that no longer match its profile.
+// The edited profile comes back without its session. The caller closes an
+// open one, so it never runs against details that no longer match.
 export const canEdit = (profile) =>
-  !!profile && profile.id !== "sample" && !profile.tables && !profile.retired;
+  !!profile && profile.id !== "sample" && !profile.retired;
 
 export function duplicateProfile(list, profile, makeId = defaultId) {
   const index = savedIndex(list, profile?.id);
   const source = list[index];
   const copy = stored({
     ...source,
+    // The saved password belongs to the original.
+    savedLogin: undefined,
     id: freshId(list, makeId),
     name: copyName(list, source.name),
   });
@@ -59,7 +61,19 @@ export function duplicateProfile(list, profile, makeId = defaultId) {
 export function editProfile(list, edited) {
   const index = savedIndex(list, edited?.id);
   if (!canEdit(list[index]))
-    throw new Error("Disconnect before editing this connection.");
+    throw new Error("Reconnect before editing this connection.");
   const clean = stored(edited);
   return list.map((p, i) => (i === index ? clean : p));
+}
+
+// Adds imported connections after the saved ones. One that is already saved
+// keeps its place.
+export function mergeProfiles(list, imported) {
+  const clean = storedProfiles(imported);
+  const updates = new Map(clean.map((p) => [p.id, p]));
+  const taken = new Set(list.map((p) => p.id));
+  return [
+    ...list.map((p) => updates.get(p.id) ?? p),
+    ...clean.filter((p) => !taken.has(p.id)),
+  ];
 }

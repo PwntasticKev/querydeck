@@ -4,6 +4,7 @@ mod cancel;
 use crate::{
     Database, crash,
     export::{Source, Watch},
+    logins::{self, Memory, Vault},
 };
 use cancel::{CANCELLED, Canceller};
 use serde::Deserialize;
@@ -31,6 +32,7 @@ enum Action {
         ssh: Option<crate::ssh::Request>,
         #[serde(default, rename = "readOnly")]
         read_only: bool,
+        login: Option<logins::Use>,
     },
     Test {
         url: String,
@@ -39,7 +41,22 @@ enum Action {
         ssh: Option<crate::ssh::Request>,
         #[serde(default, rename = "readOnly")]
         read_only: bool,
+        login: Option<logins::Use>,
     },
+    /// Removes the saved login of a connection the user removed.
+    Forget,
+    /// Saves a login entered while editing, without connecting.
+    Remember {
+        url: String,
+        #[serde(default)]
+        ssh: Option<crate::ssh::Request>,
+    },
+    /// Adds the connections waiting in the import file.
+    Import {
+        known: Vec<Value>,
+    },
+    /// Asks a session unused for a while whether it is still there.
+    Ping,
     /// Reads an SSH server's host keys so the user can compare fingerprints.
     /// Nothing is trusted or stored here.
     SshHostKey {
@@ -148,7 +165,13 @@ impl Action {
     fn uses_session(&self) -> bool {
         !matches!(
             self,
-            Self::Open { .. } | Self::Sample | Self::Test { .. } | Self::SshHostKey { .. }
+            Self::Open { .. }
+                | Self::Sample
+                | Self::Test { .. }
+                | Self::SshHostKey { .. }
+                | Self::Forget
+                | Self::Remember { .. }
+                | Self::Import { .. }
         )
     }
 
@@ -331,6 +354,51 @@ mod tests {
     }
 
     #[test]
+    fn logins_are_saved_and_forgotten_without_a_session() {
+        let vault = Arc::new(Memory::default());
+        let mut host = Host::new();
+        host.bridge = Bridge::default().saving_in(vault.clone());
+        let url = "postgresql://demo:hunter2@db.invalid:5432/orders";
+        let replies = host.ask(&[json!({"id":1,"db":"a","op":"remember","url":url})]);
+        assert_eq!(replies[&1]["data"]["saved"], true);
+        assert!(!replies[&1].to_string().contains("hunter2"));
+        assert!(vault.read("a").unwrap().is_some());
+        // A blank password keeps the saved one.
+        let blank = "postgresql://demo:@db.invalid:5432/billing";
+        let replies = host.ask(&[json!({"id":2,"db":"a","op":"remember","url":blank})]);
+        assert_eq!(replies[&2]["data"]["saved"], true);
+        assert!(vault.read("a").unwrap().unwrap().contains("hunter2"));
+        host.ask(&[json!({"id":3,"db":"a","op":"forget"})]);
+        assert_eq!(vault.read("a").unwrap(), None);
+        assert!(host.bridge.workers.is_empty());
+    }
+
+    #[test]
+    fn a_failed_connection_saves_nothing() {
+        let vault = Arc::new(Memory::default());
+        let mut host = Host::new();
+        host.bridge = Bridge::default().saving_in(vault.clone());
+        // Port 1 on loopback refuses.
+        let url = "postgresql://demo:hunter2@127.0.0.1:1/orders?sslmode=disable";
+        let replies = host
+            .ask(&[json!({"id":1,"db":"a","op":"open","url":url,"login":{"id":"a","save":true}})]);
+        assert!(replies[&1]["error"].is_string());
+        assert_eq!(vault.read("a").unwrap(), None);
+    }
+
+    #[test]
+    fn a_ping_answers_only_for_an_open_session() {
+        let mut host = Host::new();
+        let replies = host.ask(&[
+            json!({"id":1,"db":"a","op":"ping"}),
+            json!({"id":2,"db":"a","op":"sample"}),
+            json!({"id":3,"db":"a","op":"ping"}),
+        ]);
+        assert_eq!(replies[&1]["error"], "Open this connection first.");
+        assert_eq!(replies[&3].get("error"), None);
+    }
+
+    #[test]
     fn failed_requests_report_how_long_they_took() {
         let mut host = Host::new();
         let replies = host.ask(&[json!({"id":1,"db":"a","op":"catalog"})]);
@@ -346,9 +414,12 @@ mod tests {
             ca: None,
             ssh: None,
             read_only: false,
+            login: None,
         };
         let free = Canceller::default();
-        let handle = |slot: &mut Option<Database>, action| handle(slot, action, &free, 0, &|_| {});
+        let vault = Memory::default();
+        let handle =
+            |slot: &mut Option<Database>, action| handle(slot, action, &vault, &free, 0, &|_| {});
         let result = handle(&mut slot, test(":memory:".into())).unwrap();
         assert_eq!(result["version"], rusqlite::version());
         let missing = std::env::temp_dir().join(format!("strata-probe-{}.db", std::process::id()));
@@ -412,9 +483,38 @@ fn export(
     })?;
     Ok(json!({"rows": staged.commit()?}))
 }
+fn open(
+    url: &str,
+    existing: bool,
+    ca: Option<&str>,
+    ssh: Option<crate::ssh::Request>,
+    read_only: bool,
+    login: Option<logins::Use>,
+    vault: &dyn Vault,
+) -> Result<(Database, Value), String> {
+    let Some(login) = login else {
+        let db = Database::open(url, existing, ca, ssh, read_only)?;
+        return Ok((db, Value::Null));
+    };
+    let (url, ssh) = logins::fill(vault, &login.id, url, ssh)?;
+    let db = Database::open(&url, existing, ca, ssh.clone(), read_only)?;
+    // The connection is open either way, so a store that refuses is only
+    // worth a note.
+    let saved = match login.save {
+        Some(true) => logins::save(vault, &login.id, &url, ssh.as_ref()),
+        Some(false) => vault.delete(&login.id).map(|()| false),
+        None => return Ok((db, Value::Null)),
+    };
+    let outcome = match saved {
+        Ok(saved) => json!({ "saved": saved }),
+        Err(error) => json!({"saved": false, "unsaved": error}),
+    };
+    Ok((db, outcome))
+}
 fn handle(
     slot: &mut Option<Database>,
     action: Action,
+    vault: &dyn Vault,
     cancel: &Canceller,
     id: u64,
     progress: &dyn Fn(u64),
@@ -429,22 +529,26 @@ fn handle(
             ca,
             ssh,
             read_only,
-        } => return test_connection(&url, ca.as_deref(), ssh, read_only),
+            login,
+        } => {
+            let (url, ssh) = match login {
+                Some(login) => logins::fill(vault, &login.id, &url, ssh)?,
+                None => (url, ssh),
+            };
+            return test_connection(&url, ca.as_deref(), ssh, read_only);
+        }
         Action::Open {
             url,
             existing,
             ca,
             ssh,
             read_only,
+            login,
         } => {
-            *slot = Some(Database::open(
-                &url,
-                existing,
-                ca.as_deref(),
-                ssh,
-                read_only,
-            )?);
-            return Ok(Value::Null);
+            let ca = ca.as_deref();
+            let (db, outcome) = open(&url, existing, ca, ssh, read_only, login, vault)?;
+            *slot = Some(db);
+            return Ok(outcome);
         }
         Action::SshHostKey { host, port } => {
             let programs = crate::ssh::Programs::system();
@@ -465,6 +569,8 @@ fn handle(
         _ => {}
     }
     Ok(match action {
+        // Asking happened on the way here, see `on_session`.
+        Action::Ping => Value::Null,
         Action::Scope => json!(db.scope()?),
         Action::Catalog => db.catalog()?.into_json(),
         Action::Transaction => json!({"state": db.transaction()?}),
@@ -605,6 +711,7 @@ struct Loss {
 fn on_session(
     slot: &mut Option<Database>,
     action: Action,
+    vault: &dyn Vault,
     cancel: &Canceller,
     id: u64,
     idle: bool,
@@ -623,7 +730,7 @@ fn on_session(
         return (error, Some(Loss { sent: false }));
     }
     let may_write = action.may_write();
-    match handle(slot, action, cancel, id, progress) {
+    match handle(slot, action, vault, cancel, id, progress) {
         Err(detail) if open && detail != CANCELLED => {
             *slot = slot.take().and_then(Database::surviving);
             if slot.is_some() {
@@ -638,6 +745,7 @@ fn on_session(
 fn serve(
     first: Request,
     rest: impl Iterator<Item = Request>,
+    vault: &dyn Vault,
     cancel: &Canceller,
     idle_check: Duration,
     reply: impl Fn(Value),
@@ -664,14 +772,22 @@ fn serve(
             let reopens = matches!(request.action, Action::Open { .. } | Action::Sample);
             let progress = |rows: u64| reply(json!({"id":id,"progress":{"rows":rows}}));
             let (result, loss) = if !request.action.uses_session() {
-                let result = handle(&mut slot, request.action, cancel, id, &progress);
+                let result = handle(&mut slot, request.action, vault, cancel, id, &progress);
                 (result, None)
             } else if gone {
                 let error = Err(crate::liveness::NOT_SENT.into());
                 (error, Some(Loss { sent: false }))
             } else {
                 let idle = used.elapsed().map_or(true, |time| time >= idle_check);
-                on_session(&mut slot, request.action, cancel, id, idle, &progress)
+                on_session(
+                    &mut slot,
+                    request.action,
+                    vault,
+                    cancel,
+                    id,
+                    idle,
+                    &progress,
+                )
             };
             used = SystemTime::now();
             gone = slot.is_none() && (gone || loss.is_some());
@@ -720,6 +836,8 @@ const IDLE_CHECK: Duration = Duration::from_secs(30);
 pub struct Bridge {
     workers: HashMap<String, Worker>,
     idle_check: Duration,
+    vault: Arc<dyn Vault>,
+    import: Option<PathBuf>,
 }
 impl Default for Bridge {
     fn default() -> Self {
@@ -732,7 +850,20 @@ impl Bridge {
         Self {
             workers: HashMap::new(),
             idle_check,
+            vault: Arc::new(Memory::default()),
+            import: None,
         }
+    }
+
+    /// Where passwords are saved. Until the app names a store they last
+    /// only as long as this bridge, so tests never touch the real one.
+    pub fn saving_in(self, vault: Arc<dyn Vault>) -> Self {
+        Self { vault, ..self }
+    }
+
+    /// The file whose connections `import` adds.
+    pub fn importing(self, import: Option<PathBuf>) -> Self {
+        Self { import, ..self }
     }
 
     pub fn dispatch(&mut self, raw: &str, reply: impl Fn(Value) + Send + 'static) {
@@ -760,6 +891,33 @@ impl Bridge {
             &mut req.action
         {
             *destination = path;
+        }
+        // Neither belongs to a connection's queue, and the store can wait on
+        // the user, so they get a thread of their own.
+        if matches!(
+            req.action,
+            Action::Forget | Action::Remember { .. } | Action::Import { .. }
+        ) {
+            let (vault, import) = (Arc::clone(&self.vault), self.import.clone());
+            thread::spawn(move || {
+                let start = Instant::now();
+                let result = crash::contain(|| match req.action {
+                    Action::Import { known } => match import {
+                        Some(path) => crate::import::take(&path, &known, &*vault).map(Value::from),
+                        None => Ok(json!([])),
+                    },
+                    Action::Remember { url, ssh } => {
+                        // Whatever was left blank keeps its saved value.
+                        let (url, ssh) = logins::fill(&*vault, &req.db, &url, ssh)?;
+                        let saved = logins::save(&*vault, &req.db, &url, ssh.as_ref())?;
+                        Ok(json!({ "saved": saved }))
+                    }
+                    _ => vault.delete(&req.db).map(|()| Value::Null),
+                });
+                let failed = |_| Err("QueryDeck could not finish this request.".into());
+                reply(finish(req.id, start, result.unwrap_or_else(failed)))
+            });
+            return;
         }
         if let Action::Cancel { request_id } = req.action {
             let worker = self.workers.get(&req.db);
@@ -828,6 +986,7 @@ impl Bridge {
         };
         self.workers.insert(req.db.clone(), worker);
         let idle_check = self.idle_check;
-        thread::spawn(move || serve(req, rx.into_iter(), &cancel, idle_check, reply));
+        let vault = Arc::clone(&self.vault);
+        thread::spawn(move || serve(req, rx.into_iter(), &*vault, &cancel, idle_check, reply));
     }
 }

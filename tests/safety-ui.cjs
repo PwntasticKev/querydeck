@@ -142,6 +142,8 @@ async function launch(browser) {
     window.ipc = { postMessage: window.bridge };
     if (localStorage.getItem("profiles")) return;
     localStorage.setItem("profiles", JSON.stringify(seed));
+    // Reconnecting by hand. keep-connected-ui.cjs covers the default.
+    localStorage.setItem("preferences", '{"autoConnect":false}');
   }, profiles());
   await page.goto("https://strata.test/");
   return errors;
@@ -215,13 +217,13 @@ async function readOnly() {
   // The setting is off for a profile saved before it existed.
   await connect("scratch");
   assert.equal(sent.findLast((m) => m.op === "open").readOnly, false);
-  assert.equal(await label("scratch").getByText("Read only").count(), 0);
+  assert.equal(await label("scratch").getByLabel("Read only").count(), 0);
   await table().click();
   await cell("first").waitFor();
   await page.locator('[aria-label="Insert row"]:enabled').waitFor();
 
   // On, it is sent to Rust and shown before and after connecting.
-  await label("ledger").getByText("Read only").waitFor();
+  await label("ledger").getByLabel("Read only").waitFor();
   await connect("ledger");
   assert.equal(sent.findLast((m) => m.op === "open").readOnly, true);
   await page.locator(".tools .env-tag.read-only").waitFor();

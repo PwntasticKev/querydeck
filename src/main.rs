@@ -83,6 +83,14 @@ fn main() {
     }
 }
 
+/// Connections with passwords in the system's store, plus any waiting to be
+/// imported.
+fn connections() -> Bridge {
+    Bridge::default()
+        .saving_in(std::sync::Arc::new(querydeck::logins::System))
+        .importing(window_state::app_file(querydeck::import::FILE))
+}
+
 fn launch() -> Result<(), Box<dyn std::error::Error>> {
     let events = EventLoopBuilder::<Message>::with_user_event().build();
     let builder = restore_frame(
@@ -109,7 +117,7 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
         menu
     };
     let closer = proxy.clone();
-    let host_bridge = std::rc::Rc::new(RefCell::new(Bridge::default()));
+    let host_bridge = std::rc::Rc::new(RefCell::new(connections()));
     let bridge = host_bridge.clone();
     let responses = proxy.clone();
     let window = std::rc::Rc::new(window);

@@ -45,7 +45,7 @@ import {
   unfinishedRestore,
 } from "./recovery.mjs";
 import { Files } from "./Files";
-import { changesSchema } from "./manual.mjs";
+import { changesSchema, reviewReason } from "./manual.mjs";
 import { neighbor } from "./preferences.mjs";
 import { EmptyState } from "./shared";
 import Connect from "./Connect";
@@ -55,7 +55,7 @@ import { Exports } from "./Exports";
 import { useExports } from "./useExports";
 import { nextAnchor } from "./tableTools.mjs";
 import { candidate } from "./origin.mjs";
-import { duplicateProfile, editProfile } from "./profiles.mjs";
+import { duplicateProfile, editProfile, mergeProfiles } from "./profiles.mjs";
 import { rememberClosed, takeClosed } from "./closedTabs.mjs";
 import {
   snapshotSession,
@@ -65,15 +65,23 @@ import {
   highestId,
 } from "./session.mjs";
 import { useProjects } from "./useProjects";
+import { projectConnection } from "./projects.mjs";
 import { ProjectModals } from "./ProjectDialogs";
 import { useWorkspaceKeys, useSidebar } from "./workspace";
 import { useStableHandlers } from "./stable";
 import { useTransactions } from "./Transaction";
-import { disconnectNote, quitWarning } from "./transaction.mjs";
+import {
+  disconnectNote,
+  leavesOpen,
+  quitWarning,
+  visibleState,
+} from "./transaction.mjs";
 import { SchemaPicker } from "./SchemaPicker";
 import { canSwitch } from "./schemaSwitch.mjs";
 import { CommandPalette } from "./CommandPalette";
-import { Lost } from "./Lost";
+import { Lost, Reconnected, Trouble } from "./Lost";
+import { useKeepConnected } from "./useKeepConnected";
+import { lastingNotes, needsSecret } from "./keepConnected.mjs";
 import { useRecovery } from "./useRecovery";
 import { connectionLabel, signInRefused, writeLock } from "./safety.mjs";
 import "./style.css";
@@ -163,8 +171,8 @@ function Workspace({ prefs, style, theme, side, children }) {
     </Preferences.Provider>
   );
 }
-// Credentials from this run, so a disconnected connection reopens in one
-// click. Memory only: passwords are never written to saved profiles.
+// Credentials from this run, for connections whose password the user chose
+// not to save. Memory only: passwords are never written to saved profiles.
 const sessionLogins = new Map();
 const loginKey = (p) => JSON.stringify([savedUrl(p), p.ca, p.ssh ?? null]);
 
@@ -208,7 +216,7 @@ function App({ demo, first, session, notice }) {
   const { prefs, change: configure, theme, style } = usePreferences();
   const { side, toggle, dismiss, overlay } = useSidebar();
   const projectState = useProjects(profiles, update);
-  const [connecting, setConnecting] = useState(null);
+  const [opening, setOpening] = useState(null);
   const [dialog, modal] = useState(notice ? { message: notice } : null),
     [history, record] = useState(() => restoreHistory(saved("history", [])));
   const runNumber = useRef(highestId(history.map((item) => item.id)));
@@ -295,6 +303,42 @@ function App({ demo, first, session, notice }) {
     }
   }
   useRecovery(setProfiles);
+  const keep = useKeepConnected({
+    enabled: prefs.autoConnect,
+    profiles,
+    held: [opening, dialog?.initial?.id].filter(Boolean),
+    link,
+    fail(id, trouble) {
+      setProfiles((list) =>
+        list.map((p) => {
+          if (p.id !== id || p.tables) return p;
+          if (!p.lost) return { ...p, trouble };
+          return { ...p, lost: { ...p.lost, failure: trouble.message } };
+        }),
+      );
+    },
+    // The connection in front is the one about to be used, so find out now
+    // whether it survived. A loss is reported like any other.
+    wake() {
+      check(profile);
+    },
+  });
+  // Rust asks the server only when the session has been idle for a while.
+  function check(p) {
+    const busy = tabs.some((t) => t.db === p.id && t.busy);
+    if (prefs.autoConnect && p.tables && p.engine !== "SQLite" && !busy)
+      call("ping", { db: p.id }).catch(() => {});
+  }
+  const connecting = [...keep.linking, ...(opening ? [opening] : [])];
+  // Reading again is safe when the request never reached the server. Waits
+  // for the connection to come back and says whether to send it once more.
+  async function sendAgain(e, db, scope) {
+    if (!e.lost || e.lost.sent || !(await keep.back(db))) return false;
+    return scope === current.find(db)?.scope;
+  }
+  const current = useStableHandlers({
+    find: (id) => profiles.find((p) => p.id === id),
+  });
   const transactions = useTransactions({
     profiles,
     tabs,
@@ -321,12 +365,11 @@ function App({ demo, first, session, notice }) {
         jump || browse
           ? undefined
           : nextAnchor(t, offset, profiles.find((p) => p.id === db)?.engine);
-      const { data, ms } = await call("page", {
-        db,
-        table,
-        offset,
-        after,
-        browse,
+      const request = { db, table, offset, after, browse };
+      const scope = profiles.find((p) => p.id === db)?.scope;
+      const { data, ms } = await call("page", request).catch(async (e) => {
+        if (await sendAgain(e, db, scope)) return call("page", request);
+        throw e;
       });
       if (jump && offset && !data.rows.length) {
         finish({});
@@ -458,9 +501,21 @@ function App({ demo, first, session, notice }) {
       record((prev) => finish(prev, item.id, { status, ms, ...details }));
     }
     try {
-      const result = await execute(db, sql, profile, (requestId) =>
-        change(id, { requestId, cancelling: false }),
-      );
+      const send = async () => {
+        // At launch the connection may still be opening.
+        await keep.pending(db);
+        return execute(db, sql, profile, (requestId) =>
+          change(id, { requestId, cancelling: false }),
+        );
+      };
+      const result = await send().catch(async (e) => {
+        // Anything that could write waits for the user to run it again.
+        const reads = !plan && !reviewReason(sql);
+        if (!reads || visibleState(profile.transaction)) throw e;
+        if (!(await sendAgain(e, db, profile.scope))) throw e;
+        dismissRecovered(db);
+        return send();
+      });
       const { rows, columns, truncated, affected } = result.grid;
       complete("Completed", {
         summary: columns.length
@@ -470,6 +525,11 @@ function App({ demo, first, session, notice }) {
           : affected + " affected",
       });
       replace({ ...result, error: null });
+      setProfiles((list) =>
+        list.map((p) =>
+          p.id === db ? { ...p, began: leavesOpen(sql, p.began) } : p,
+        ),
+      );
     } catch (e) {
       complete(e.cancelled || e.queued ? "Cancelled" : "Failed", {
         error: e.message,
@@ -528,55 +588,159 @@ function App({ demo, first, session, notice }) {
         "Keep the original connection details for these drafts. Use a new connection for a different destination.",
       );
   }
-  async function connect(p, url, secret) {
-    guardDrafts(p);
-    const id = p.id || "db-" + Date.now();
-    const lost = profiles.find((x) => x.id === id && x.lost);
+  function dismissRecovered(id) {
+    setProfiles((list) =>
+      list.map((p) => (p.id === id ? { ...p, recovered: undefined } : p)),
+    );
+  }
+  // Opens a session and reads what the sidebar shows. `save` is whether to
+  // keep the login that worked, and is left out to change nothing.
+  async function openSession(p, { url, secret, save: keepLogin }) {
+    const uses = p.savedLogin || keepLogin !== undefined;
     let opened = false;
     try {
-      await call("open", {
-        db: id,
+      const { data } = await call("open", {
+        db: p.id,
         url,
-        existing: !!p.id,
+        existing: !p.fresh,
         ca: p.ca,
         ssh: sshRequest(p.ssh, secret),
         readOnly: !!p.readOnly,
+        login: uses ? { id: p.id, save: keepLogin } : undefined,
       });
       opened = true;
-      sessionLogins.set(id, { key: loginKey(p), url, secret });
-      const next = {
-        ...p,
-        id,
+      sessionLogins.set(p.id, { key: loginKey(p), url, secret });
+      return {
         retired: false,
         lost: undefined,
+        trouble: undefined,
+        recovered: undefined,
         transaction: null,
-        scope: await sessionScope({ ...p, id }),
-        tables: await catalog(id),
+        began: undefined,
+        scope: await sessionScope(p),
+        tables: await catalog(p.id),
+        login: data,
       };
-      const replace = (list) =>
-        p.id ? list.map((x) => (x.id === id ? next : x)) : [next, ...list];
-      setProfiles(replace);
-      save("profiles", storedProfiles(replace(profiles)));
-      modal(null);
-      if (dialog?.draft) open(id, null, null, dialog.draft.sql);
-      else {
-        // Table tabs name relations in the schema the lost session used.
-        const stale = (t) =>
-          lost && lost.scope !== next.scope && t.db === id && t.table;
-        const kept = tabs.filter((t) => !stale(t));
-        if (kept.length < tabs.length)
-          setTabs((prev) => prev.filter((t) => !stale(t)));
-        const previous = resume(route, kept, id);
-        if (!previous) open(id);
-        else if (previous.id !== route.current) switchTo(previous);
-        else if (previous.table && !previous.grid)
-          load(previous, previous.offset);
-      }
     } catch (e) {
       // While a session is lost its worker keeps saying so.
-      if (opened || !lost) await call("close", { db: id });
+      if (opened || !p.lost) await call("close", { db: p.id });
+      // A new connection that is not kept must not leave its password behind.
+      if (opened && p.fresh && keepLogin)
+        await call("forget", { db: p.id }).catch(() => {});
       throw e;
     }
+  }
+  function loginFor(p) {
+    const login = sessionLogins.get(p.id);
+    return login?.key === loginKey(p)
+      ? { url: login.url, secret: login.secret }
+      : { url: savedUrl(p), secret: "" };
+  }
+  // Table tabs name relations in the schema a lost session used.
+  const isStale = (t, lost, scope) =>
+    !!lost && lost.scope !== scope && t.db === lost.id && !!t.table;
+  // Opens a connection in the background. Nothing on screen moves.
+  async function link(p) {
+    const login = loginFor(p);
+    if (needsSecret(p, login)) throw new Error("Enter the SSH password.");
+    const { login: _, ...live } = await openSession(p, login);
+    // Disconnected or removed while it was opening.
+    if (keep.stopped(p.id) || !current.find(p.id)) {
+      await call("close", { db: p.id });
+      return;
+    }
+    const lost = p.lost ? p : null;
+    const notes = lastingNotes(p.lost);
+    // Whoever waited for this reads the result as soon as it returns.
+    flushSync(() => {
+      setProfiles((list) =>
+        list.map((x) =>
+          x.id === p.id
+            ? { ...x, ...live, recovered: notes.length ? notes : undefined }
+            : x,
+        ),
+      );
+      setTabs((prev) => prev.filter((t) => !isStale(t, lost, live.scope)));
+    });
+  }
+  async function connect(p, url, secret, remember) {
+    guardDrafts(p);
+    const id = p.id || "db-" + Date.now();
+    const lost = profiles.find((x) => x.id === id && x.lost);
+    const server = p.engine !== "SQLite";
+    const { login, ...live } = await openSession(
+      { ...p, id, fresh: !p.id, lost: lost?.lost },
+      { url, secret, save: server ? remember : undefined },
+    );
+    keep.resume(id);
+    // `remember` is left out when nobody was asked.
+    const savedLogin =
+      remember === undefined || !server
+        ? p.savedLogin
+        : remember
+          ? login?.saved || undefined
+          : false;
+    const next = { ...p, id, ...live, savedLogin };
+    const replace = (list) =>
+      p.id ? list.map((x) => (x.id === id ? next : x)) : [next, ...list];
+    setProfiles(replace);
+    save("profiles", storedProfiles(replace(profiles)));
+    modal(
+      login?.unsaved
+        ? {
+            message: `Connected, but the password could not be saved. QueryDeck will ask for it again next time. ${login.unsaved}`,
+          }
+        : null,
+    );
+    if (dialog?.draft) return open(id, null, null, dialog.draft.sql);
+    const kept = tabs.filter((t) => !isStale(t, lost, next.scope));
+    if (kept.length < tabs.length)
+      setTabs((prev) => prev.filter((t) => !isStale(t, lost, next.scope)));
+    const previous = resume(route, kept, id);
+    if (!previous) open(id);
+    else if (previous.id !== route.current) switchTo(previous);
+    else if (previous.table && !previous.grid) load(previous, previous.offset);
+  }
+  // Stores an edited connection, and its password when one was typed.
+  async function saveEdit({ profile: edited, url, secret }, remember) {
+    guardDrafts(edited);
+    // One already opening would come up with the old details.
+    await keep.pending(edited.id);
+    const before = current.find(edited.id);
+    // Checks the details before anything is stored.
+    editProfile(profiles, edited);
+    if (before?.tables) {
+      if (visibleState(before.transaction) || before.began)
+        throw new Error(
+          "Commit or roll back the open transaction before saving. Saving reconnects.",
+        );
+      if (tabs.some((t) => t.db === edited.id && t.busy))
+        throw new Error(
+          "A request is running on this connection. Wait for it to finish before saving.",
+        );
+    }
+    let { savedLogin } = before ?? {};
+    const server = edited.engine !== "SQLite";
+    const typed = server && (secret || url !== savedUrl(edited));
+    // The password store can refuse, so it goes before the session ends.
+    if (server && remember) {
+      const ssh = sshRequest(edited.ssh, secret);
+      if (typed || savedLogin) {
+        const { data } = await call("remember", { db: edited.id, url, ssh });
+        savedLogin = data.saved || undefined;
+      } else savedLogin = undefined;
+    } else if (server) {
+      if (savedLogin) await call("forget", { db: edited.id });
+      savedLogin = false;
+    }
+    if (before?.tables) await call("close", { db: edited.id });
+    // The password just typed replaces the one used earlier in this run.
+    if (typed)
+      sessionLogins.set(edited.id, { key: loginKey(edited), url, secret });
+    update(editProfile(profiles, { ...edited, savedLogin }));
+    // One the user closed stays closed.
+    if (before?.tables || before?.trouble) keep.resume(edited.id);
+    modal(null);
   }
   const closeActions = useStableHandlers({
     apply(plan) {
@@ -678,9 +842,12 @@ function App({ demo, first, session, notice }) {
         disconnectNote(p.transaction),
       label: "Disconnect",
       action: async () => {
+        // Closed on purpose, so leave it closed.
+        keep.stop(p.id);
         try {
           await call("close", { db: p.id });
         } catch (e) {
+          keep.resume(p.id);
           return error(e.message);
         }
         if (tab?.db === p.id)
@@ -693,6 +860,7 @@ function App({ demo, first, session, notice }) {
                   ...x,
                   retired: false,
                   lost: undefined,
+                  recovered: undefined,
                   tables: undefined,
                   transaction: null,
                 }
@@ -726,12 +894,14 @@ function App({ demo, first, session, notice }) {
         disconnectNote(p.transaction),
       label: "Remove",
       action: async () => {
-        if (live) {
-          try {
-            await call("close", { db: p.id });
-          } catch (e) {
-            return error(e.message);
-          }
+        keep.stop(p.id);
+        try {
+          // The password store can refuse, so it goes first. Ask it even when
+          // no login is on record: saving one may have been interrupted.
+          if (p.engine !== "SQLite") await call("forget", { db: p.id });
+          if (live) await call("close", { db: p.id });
+        } catch (e) {
+          return error(e.message);
         }
         if (tab?.db === p.id)
           switchTo(tabs.filter((t) => t.db !== p.id).at(-1));
@@ -765,6 +935,7 @@ function App({ demo, first, session, notice }) {
     if (overlay) dismiss();
     if (!p.id) return add();
     if (!p.tables) return p.lost ? recover(p) : reconnect(p);
+    check(p);
     const previous = resume(route, tabs, p.id);
     if (previous) switchTo(previous);
     else open(p.id);
@@ -772,33 +943,40 @@ function App({ demo, first, session, notice }) {
   // One click connects with the saved details. The dialog opens only when
   // the connection needs a password or the attempt fails.
   async function reconnect(p) {
-    if (connecting) return;
+    if (opening) return;
     if (p.id === sample.id) return restoreSample();
-    let login = sessionLogins.get(p.id);
+    // Already on its way. Go there once it is open.
+    if (await keep.pending(p.id)) return showOpened(p.id);
+    let login;
     try {
-      if (login?.key !== loginKey(p)) login = { url: savedUrl(p), secret: "" };
+      login = loginFor(p);
     } catch (e) {
       return modal({ connect: true, initial: p, failure: e.message });
     }
-    if (p.ssh?.auth === "password" && !login.secret)
-      return modal({ connect: true, initial: p });
-    setConnecting(p.id);
+    if (needsSecret(p, login)) return modal({ connect: true, initial: p });
+    setOpening(p.id);
     try {
       await connect(p, login.url, login.secret);
     } catch (e) {
       modal({ connect: true, initial: p, failure: e.message ?? String(e) });
     } finally {
-      setConnecting(null);
+      setOpening(null);
     }
   }
-  // Reopens a lost session with the sign-in used earlier in this run. It
-  // never repeats a statement. The dialog opens only when the server asks
-  // for the password again.
+  const { showOpened } = useStableHandlers({
+    showOpened(id) {
+      const p = profiles.find((p) => p.id === id);
+      if (p?.tables) choose(p);
+    },
+  });
+  // Reopens a lost session with the sign-in used earlier in this run or the
+  // saved one. It never repeats a statement. The dialog opens only when the
+  // server asks for the password again.
   async function recover(p) {
-    if (connecting) return;
-    const login = sessionLogins.get(p.id);
-    if (login?.key !== loginKey(p)) return reconnect(p);
-    setConnecting(p.id);
+    if (opening || (await keep.pending(p.id))) return;
+    const login = loginFor(p);
+    if (!sessionLogins.has(p.id) && !p.savedLogin) return reconnect(p);
+    setOpening(p.id);
     try {
       await connect(p, login.url, login.secret);
     } catch (e) {
@@ -811,7 +989,7 @@ function App({ demo, first, session, notice }) {
         ),
       );
     } finally {
-      setConnecting(null);
+      setOpening(null);
     }
   }
   function travel(next) {
@@ -967,7 +1145,26 @@ function App({ demo, first, session, notice }) {
     switchSchema: (p) => modal({ schemas: p.id }),
     edit: (initial) => modal({ connect: true, initial, editing: true }),
     organize: (p) => modal({ organize: p.id }),
-    selectProject: (name) => projectState.select(name),
+    // The tables below follow the project. A drawer stays open, as the next
+    // step is picking a table.
+    selectProject(name) {
+      projectState.select(name);
+      if (!name || profile.project === name) return;
+      const recent = [
+        ...route.recent.map((id) => tabs.find((t) => t.id === id)),
+        ...tabs.toReversed(),
+      ]
+        .filter(Boolean)
+        .map((t) => t.db);
+      const p = projectConnection(profiles, name, recent);
+      if (!p) return;
+      check(p);
+      const previous = resume(route, tabs, p.id);
+      if (previous) return switchTo(previous);
+      const fresh = query(p.id, "");
+      setTabs((prev) => [...prev, fresh]);
+      select(fresh.id);
+    },
     newProject: (move) => modal({ projectName: true, move }),
     moveConnection(id, target) {
       try {
@@ -980,6 +1177,7 @@ function App({ demo, first, session, notice }) {
     setProjectImage: (name, file) =>
       projectState.setImage(name, file).catch((e) => error(e.message)),
     removeProjectImage: (name) => projectState.removeImage(name),
+    reorderProject: (name, before) => projectState.reorder(name, before),
     removeProject: (name) =>
       modal({
         message:
@@ -991,7 +1189,11 @@ function App({ demo, first, session, notice }) {
       }),
     duplicate(p) {
       try {
-        update(duplicateProfile(profiles, p));
+        const list = duplicateProfile(profiles, p);
+        // A copy is about to be changed, so it waits to be opened.
+        const copy = list.find((x) => !profiles.some((y) => y.id === x.id));
+        keep.stop(copy.id);
+        update(list);
       } catch (e) {
         error(e.message);
       }
@@ -1044,14 +1246,37 @@ function App({ demo, first, session, notice }) {
           switchTo={switchTo}
           lastTitle={sidebar.lastTitle}
           choose={choose}
+          linking={connecting}
           back={back && (() => travel(back))}
           forward={forward && (() => travel(forward))}
         />
         {profile.lost && (
           <Lost
             profile={profile}
-            busy={connecting === profile.id}
+            busy={connecting.includes(profile.id)}
             reconnect={() => recover(profile)}
+            details={() => modal({ connect: true, initial: profile })}
+          />
+        )}
+        {profile.recovered && (
+          <Reconnected
+            profile={profile}
+            dismiss={() => dismissRecovered(profile.id)}
+          />
+        )}
+        {profile.trouble && !profile.tables && !profile.lost && (
+          <Trouble
+            profile={profile}
+            busy={connecting.includes(profile.id)}
+            act={() =>
+              profile.trouble.kind === "wait"
+                ? keep.retry(profile)
+                : modal({
+                    connect: true,
+                    initial: profile,
+                    failure: profile.trouble.message,
+                  })
+            }
             details={() => modal({ connect: true, initial: profile })}
           />
         )}
@@ -1184,15 +1409,7 @@ function App({ demo, first, session, notice }) {
           initial={dialog.initial}
           failure={dialog.failure}
           onConnect={connect}
-          onSave={
-            dialog.editing
-              ? (edited) => {
-                  guardDrafts(edited);
-                  update(editProfile(profiles, edited));
-                  modal(null);
-                }
-              : undefined
-          }
+          onSave={dialog.editing ? saveEdit : undefined}
           call={call}
           projects={projectState.projects}
           project={projectState.selected}
@@ -1330,10 +1547,26 @@ function stopped(error) {
     />,
   );
 }
+// Adds connections a script left in the import file. Returns what went
+// wrong, if anything did. It never stops the launch.
+async function importConnections() {
+  const known = storedProfiles(saved("profiles", []));
+  try {
+    const { data } = await call("import", { db: "import", known });
+    if (!data?.length) return null;
+    const list = mergeProfiles(known, data);
+    if (!save("profiles", list))
+      return "The imported connections could not be saved.";
+    return null;
+  } catch (e) {
+    return e.message;
+  }
+}
 async function start() {
   paintStoredTheme();
   if (unfinishedRestore(localStorage))
     return show(<Stopped unfinished restart={restart} />);
+  const imported = await importConnections();
   const sampleKept = saved(SAMPLE_REMOVED, false) !== true;
   const session = restoreSession(saved("session", null), [
     ...storedProfiles(saved("profiles", [])).map((p) => p.id),
@@ -1343,9 +1576,9 @@ async function start() {
   sequence = Math.max(sequence, highestId(session.tabs.map((t) => t.id)));
   const opened =
     saved(SAMPLE_REMOVED, false) === true ? {} : await openSample();
-  const notice =
-    keepUnrestored(localStorage, session) &&
-    "Some saved work could not be restored. Its SQL is kept in Settings, under About.";
+  const notice = keepUnrestored(localStorage, session)
+    ? "Some saved work could not be restored. Its SQL is kept in Settings, under About."
+    : imported;
   beginRestore(localStorage);
   show(<App {...opened} session={session} notice={notice} />);
 }

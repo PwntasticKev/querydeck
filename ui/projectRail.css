@@ -88,26 +88,46 @@ aside .sidebar-main .sources {
   height: 100%;
   border-radius: inherit;
 }
+/* Only the open project stands out. The others are gray and faded, so black
+   and white logos recede too. The status dot is never dimmed. */
+.rail-tile img {
+  filter: grayscale(1);
+  opacity: 0.45;
+  transition:
+    filter 130ms ease-out,
+    opacity 130ms ease-out;
+}
+.rail-tile[aria-pressed="true"] img,
+.rail-tile:focus-visible img,
+.rail-tile.drop-target img,
+.rail-tile[data-lifted] img {
+  filter: none;
+  opacity: 1;
+}
+@media (hover: hover) {
+  .rail-tile:hover img {
+    filter: none;
+    opacity: 1;
+  }
+}
+.project-rail[data-reordering] .rail-tile {
+  cursor: grabbing;
+}
+.project-rail[data-reordering] [data-project] {
+  transform: translateY(var(--rail-shift, 0px));
+  transition: transform 130ms ease-out;
+}
+.project-rail[data-reordering] [data-lifted] {
+  z-index: 1;
+  transition: none;
+  box-shadow: 0 4px 14px var(--shade);
+}
 .rail-tile .dot {
   position: absolute;
   right: -2px;
   bottom: -2px;
   box-sizing: content-box;
   border: 2px solid var(--panel);
-}
-
-.profile-name small .env,
-.connection-text small .env {
-  font-style: normal;
-  color: var(--sub);
-}
-.profile-name small .env-staging,
-.connection-text small .env-staging {
-  color: var(--gold);
-}
-.profile-name small .env-production,
-.connection-text small .env-production {
-  color: var(--bad);
 }
 
 .project-empty {

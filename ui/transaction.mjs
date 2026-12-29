@@ -10,6 +10,16 @@ export function visibleState(state) {
   return state === "open" || state === "failed";
 }
 
+// Whether SQL leaves a transaction the user opened, going by its last word on
+// the subject. For servers that cannot report the state themselves.
+const boundary =
+  /(?:^|;)\s*(?:(begin|start\s+transaction|set\b[^;]*\bautocommit\s*=\s*(?:0|off))|commit|rollback(?!\s+(?:work\s+)?to\b)|end|set\b[^;]*\bautocommit)\b/gi;
+export function leavesOpen(sql, before = false) {
+  const code = sql.replace(/--[^\n]*|#[^\n]*|\/\*[\s\S]*?\*\//g, " ");
+  const last = [...code.matchAll(boundary)].at(-1);
+  return last ? !!last[1] : before;
+}
+
 export function endMessage(name, commit, state) {
   if (!commit)
     return `Roll back the transaction on ${name}? Pending changes from every tab on this connection are discarded.`;
