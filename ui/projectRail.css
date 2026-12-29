@@ -88,6 +88,22 @@ aside .sidebar-main .sources {
   height: 100%;
   border-radius: inherit;
 }
+/* Only the open project keeps its colors. The status dot always does. */
+.rail-tile img {
+  filter: grayscale(1);
+  transition: filter 130ms ease-out;
+}
+.rail-tile[aria-pressed="true"] img,
+.rail-tile:focus-visible img,
+.rail-tile.drop-target img,
+.rail-tile[data-lifted] img {
+  filter: none;
+}
+@media (hover: hover) {
+  .rail-tile:hover img {
+    filter: none;
+  }
+}
 .project-rail[data-reordering] .rail-tile {
   cursor: grabbing;
 }

@@ -236,6 +236,28 @@ async function images(page) {
   await choose("Add image…", "ui/QueryDeck.png");
   const first = await shown("Fleetworks");
   await snap("project-image");
+  // Gray until it is pointed at or opened. The status dot is never filtered.
+  const gray = async (want) => {
+    const img = await tile("Fleetworks").locator("img").elementHandle();
+    await page.waitForFunction(
+      ([el, want]) => getComputedStyle(el).filter === want,
+      [img, want ? "grayscale(1)" : "none"],
+    );
+  };
+  const rest = () => page.mouse.move(700, 400);
+  await tile("All connections").click();
+  await rest();
+  await gray(true);
+  await tile("Fleetworks").hover();
+  await gray(false);
+  await tile("Fleetworks").click();
+  await rest();
+  await tile("Fleetworks").evaluate((el) => el.blur());
+  await gray(false);
+  await tile("Haul360").click();
+  await rest();
+  await gray(true);
+  await tile("All connections").click();
   await choose("Change image…", {
     name: "logo.svg",
     mimeType: "image/svg+xml",
