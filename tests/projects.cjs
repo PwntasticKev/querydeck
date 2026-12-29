@@ -207,3 +207,42 @@ test("project images fit whole inside the square tile", async () => {
   });
   assert.deepEqual(fitSquare(0, 0, 96), { x: 0, y: 0, width: 96, height: 96 });
 });
+
+test("a bubble says the environment, or the name when that is unclear", async () => {
+  const { bubbleLabels } = await load();
+  const labels = (...items) => [
+    ...bubbleLabels(
+      items.map(([name, environment], id) => ({ id, name, environment })),
+    ).values(),
+  ];
+  assert.deepEqual(
+    labels(["A", "production"], ["B", "development"], ["C", "local"], ["D"]),
+    ["Prod", "Dev", "Local", "D"],
+  );
+  assert.deepEqual(
+    labels(["East", "production"], ["West", "production"], ["QA", "staging"]),
+    ["East", "West", "Staging"],
+  );
+});
+
+test("picking a project shows its last used open connection, never production first", async () => {
+  const { projectConnection } = await load();
+  const at = (id, environment, tables = []) => ({
+    id,
+    environment,
+    tables,
+    project: "Orders",
+  });
+  const all = [
+    at("prod", "production"),
+    at("dev", "development"),
+    at("off", "local", null),
+  ];
+  const pick = (list, recent) => projectConnection(list, "Orders", recent)?.id;
+  assert.equal(pick(all, []), "dev");
+  assert.equal(pick(all, ["other", "prod", "dev"]), "prod");
+  assert.equal(pick(all, ["off", "dev"]), "dev");
+  assert.equal(pick([all[0]], []), "prod");
+  assert.equal(pick([all[2]], ["off"]), undefined);
+  assert.equal(projectConnection(all, "Else", []), undefined);
+});

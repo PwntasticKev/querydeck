@@ -182,7 +182,7 @@ async function areas(browser) {
   // Editor: the draft stays in the tab, in storage and on offer to copy.
   const sql = `select '${SECRET}' -- unsaved`;
   await editor.fill(sql);
-  await button("New query").click();
+  await button("New query").first().click();
   await editor.fill("select 2");
   await fault("editor");
   await button("Query 1").click();

@@ -14,6 +14,41 @@ export const environments = Object.freeze([
   Object.freeze({ id: "production", label: "Production" }),
 ]);
 
+const shortLabels = Object.freeze({
+  local: "Local",
+  development: "Dev",
+  staging: "Staging",
+  production: "Prod",
+});
+
+export const shortEnvironment = (id) => shortLabels[id] ?? "";
+
+// What each bubble of one project says: its environment, or its own name
+// when it has none or shares it with another connection.
+export function bubbleLabels(profiles) {
+  const alone = (env) =>
+    env && profiles.filter((p) => p.environment === env).length === 1;
+  return new Map(
+    profiles.map((p) => [
+      p.id,
+      (alone(p.environment) && shortEnvironment(p.environment)) || p.name,
+    ]),
+  );
+}
+
+// The connection to show when a project is picked: the one used last, else
+// one that is not production. `recent` is connection ids, latest first. Only
+// open connections count, so picking a project never asks for a password.
+export function projectConnection(profiles, name, recent) {
+  const open = profiles.filter((p) => p.project === name && p.tables);
+  const last = recent.find((id) => open.some((p) => p.id === id));
+  return (
+    open.find((p) => p.id === last) ??
+    open.find((p) => p.environment !== "production") ??
+    open[0]
+  );
+}
+
 export function cleanProject(value) {
   if (typeof value !== "string") return "";
   return value.trim().replace(/\s+/g, " ").slice(0, MAX_PROJECT_NAME).trim();

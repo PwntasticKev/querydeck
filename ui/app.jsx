@@ -65,6 +65,7 @@ import {
   highestId,
 } from "./session.mjs";
 import { useProjects } from "./useProjects";
+import { projectConnection } from "./projects.mjs";
 import { ProjectModals } from "./ProjectDialogs";
 import { useWorkspaceKeys, useSidebar } from "./workspace";
 import { useStableHandlers } from "./stable";
@@ -1144,7 +1145,26 @@ function App({ demo, first, session, notice }) {
     switchSchema: (p) => modal({ schemas: p.id }),
     edit: (initial) => modal({ connect: true, initial, editing: true }),
     organize: (p) => modal({ organize: p.id }),
-    selectProject: (name) => projectState.select(name),
+    // The tables below follow the project. A drawer stays open, as the next
+    // step is picking a table.
+    selectProject(name) {
+      projectState.select(name);
+      if (!name || profile.project === name) return;
+      const recent = [
+        ...route.recent.map((id) => tabs.find((t) => t.id === id)),
+        ...tabs.toReversed(),
+      ]
+        .filter(Boolean)
+        .map((t) => t.db);
+      const p = projectConnection(profiles, name, recent);
+      if (!p) return;
+      check(p);
+      const previous = resume(route, tabs, p.id);
+      if (previous) return switchTo(previous);
+      const fresh = query(p.id, "");
+      setTabs((prev) => [...prev, fresh]);
+      select(fresh.id);
+    },
     newProject: (move) => modal({ projectName: true, move }),
     moveConnection(id, target) {
       try {

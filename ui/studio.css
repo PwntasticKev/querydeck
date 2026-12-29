@@ -123,8 +123,7 @@ nav {
   font-weight: 500;
   padding: 7px 0 7px 8px;
 }
-.group svg:nth-child(2),
-.newsql svg {
+.group svg:nth-child(2) {
   color: var(--blue);
 }
 .group svg.lucide-panels-top-left {
@@ -659,30 +658,6 @@ aside .sources {
 }
 .sources .working {
   background: var(--tint);
-}
-.sources .working .connection-text span {
-  color: var(--blue);
-}
-.sources .source > button:first-child {
-  min-width: 0;
-  padding: 6px 8px;
-}
-.sources .source > button > span {
-  flex: 1;
-  text-align: left;
-  min-width: 0;
-}
-.profile-name span,
-.profile-name small {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.profile-name small {
-  color: var(--sub);
-  font-size: 11px;
-  font-weight: 400;
-  margin-top: 1px;
 }
 aside .available {
   margin: 6px 12px;

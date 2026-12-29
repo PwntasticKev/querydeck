@@ -130,20 +130,6 @@ aside .sidebar-main .sources {
   border: 2px solid var(--panel);
 }
 
-.profile-name small .env,
-.connection-text small .env {
-  font-style: normal;
-  color: var(--sub);
-}
-.profile-name small .env-staging,
-.connection-text small .env-staging {
-  color: var(--gold);
-}
-.profile-name small .env-production,
-.connection-text small .env-production {
-  color: var(--bad);
-}
-
 .project-empty {
   display: grid;
   gap: 6px;

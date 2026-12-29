@@ -38,7 +38,10 @@ export function dropTarget(x, y, id) {
   const row = el?.closest(".sources .source[data-id]");
   if (row && row.dataset.id !== id) {
     const box = row.getBoundingClientRect();
-    const after = y > box.top + box.height / 2;
+    // Bubbles sit side by side, rows below each other.
+    const after = row.matches(".bubble")
+      ? x > box.left + box.width / 2
+      : y > box.top + box.height / 2;
     const before = after
       ? (nextRow(row, id)?.dataset.id ?? "")
       : row.dataset.id;

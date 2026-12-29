@@ -210,7 +210,7 @@ async function imported(browser) {
       connections: [
         { ...server("Orders production", "production"), password: "hunter2" },
         server("Orders development", "development"),
-        server("Orders archive", "production"),
+        server("Orders archive", ""),
       ],
     }),
     { mode: 0o600 },
@@ -346,7 +346,7 @@ async function editWhileOpen() {
   await page.getByLabel("Read only").check();
   await button("Save").click();
   await dialog().waitFor({ state: "detached" });
-  await row("Orders production").getByText("Read only").waitFor();
+  await row("Orders production").getByLabel("Read only").waitFor();
   await isOpen("Orders production");
   assert.equal(opens("Orders production"), before + 1);
   assert.equal(sent.findLast((m) => m.op === "open").readOnly, true);
@@ -368,7 +368,7 @@ async function editWhileOpening() {
     .first()
     .click({ button: "right" });
   await button("Edit connection").click();
-  await page.getByLabel("Read only").uncheck();
+  await page.getByRole("checkbox", { name: "Read only" }).uncheck();
   await page.getByLabel("Password", { exact: true }).fill("rotated");
   await button("Save").click();
   await page.waitForTimeout(200);
@@ -411,7 +411,7 @@ async function refusedOnce() {
 // Pointing at a row swaps its dot for one button and moves nothing.
 async function rowActions() {
   const source = row("Orders production");
-  const name = source.locator("button").first().locator("span > span");
+  const name = source.locator(".source-name");
   const box = (part) => part.boundingBox();
   await page.mouse.move(700, 700);
   const [text, dot] = [await box(name), await box(source.locator(".dot"))];
@@ -444,6 +444,69 @@ async function rowActions() {
   await snap("row-narrow");
   await button("Hide sidebar").click();
   await page.setViewportSize({ width: 1280, height: 800 });
+}
+
+// Opening a project turns its connections into bubbles, moves their actions
+// beside its name, and shows the tables of one of them.
+async function bubbles() {
+  const current = page.locator(".source.working > button");
+  const shows = (name) =>
+    page.waitForFunction(
+      (n) =>
+        document
+          .querySelector(".source.working > button")
+          ?.getAttribute("aria-label") === n,
+      name,
+    );
+  const pick = (name) => page.locator(`.rail-tile[aria-label="${name}"]`);
+  await pick("All connections").click();
+  await page.locator('.source[data-id="sample"] > button').click();
+  await shows("Storefront");
+  await pick("Orders").click();
+  // Never used in this run, or used last: either way one of its own is shown.
+  await page.locator(".source.bubble.working").waitFor();
+  assert.equal(await page.locator(".search-scope").count(), 0);
+  const text = (name) => row(name).locator("button").first().innerText();
+  assert.equal(await text("Orders production"), "Prod");
+  assert.equal(await text("Orders development"), "Dev");
+  await row("Orders development").locator("button").first().click();
+  await shows("Orders development");
+  const tabs = await page.locator(".tabs .strip > div").count();
+  // The one used last comes back, in the tab it was in.
+  await pick("All connections").click();
+  await page.locator('.source[data-id="sample"] > button').click();
+  await pick("Orders").click();
+  await shows("Orders development");
+  assert.equal(await page.locator(".tabs .strip > div").count(), tabs);
+  await snapAll("bubbles");
+  const actions = page.locator(
+    '.sidebarTitle [aria-label="Connection actions"]',
+  );
+  await actions.click();
+  const menu = page.locator("dialog.tab-actions");
+  await menu.getByText("Orders development", { exact: true }).waitFor();
+  await snap("bubbles-menu");
+  await page.keyboard.press("Escape");
+  await row("Orders production")
+    .locator("button")
+    .first()
+    .click({ button: "right" });
+  await menu.getByText("Orders production", { exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  assert.equal(await current.getAttribute("aria-label"), "Orders development");
+  // A narrow window keeps the drawer open, ready for a table.
+  await pick("All connections").click();
+  await page.locator('.source[data-id="sample"] > button').click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button("Show sidebar").click();
+  await pick("Orders").click();
+  await shows("Orders development");
+  await snap("bubbles-mobile");
+  await pick("All connections").click();
+  await button("Hide sidebar").click();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await row("Orders production").locator("button").first().click();
+  await shows("Orders production");
 }
 
 async function staysClosed() {
@@ -516,6 +579,7 @@ async function main() {
     await refusedOnce();
     console.log("Edits and refused passwords passed");
     await rowActions();
+    await bubbles();
     await staysClosed();
     console.log("Disconnect, the setting and removal passed");
     await damagedImport();

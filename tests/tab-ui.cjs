@@ -41,7 +41,7 @@ module.exports = async function exerciseTabs({
     await page.locator(".cm-content").innerText(),
     "select 'storefront draft' as kept",
   );
-  await page.locator(".connection-text").getByText("Storefront").waitFor();
+  await page.locator(".source.working").getByText("Storefront").waitFor();
   await strip
     .locator(".current button:first-child")
     .click({ button: "middle" });

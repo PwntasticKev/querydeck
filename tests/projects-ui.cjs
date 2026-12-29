@@ -85,9 +85,7 @@ function helpers(page) {
   const group = (name) =>
     page.locator('.project-group[data-project="' + name + '"]');
   const names = (name) =>
-    group(name)
-      .locator(".source .profile-name > span, .source .connection-text > span")
-      .allInnerTexts();
+    group(name).locator(".source .source-name").allInnerTexts();
   const stored = () =>
     page.evaluate(() =>
       Object.fromEntries(

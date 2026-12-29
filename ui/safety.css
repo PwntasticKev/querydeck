@@ -19,13 +19,6 @@
 .env-tag.env-production {
   color: var(--bad);
 }
-.source small .read-only {
-  color: var(--text);
-}
-.source small .read-only svg {
-  margin-right: 3px;
-  vertical-align: -1px;
-}
 .connect .read-only-field {
   display: grid;
   gap: 5px;
